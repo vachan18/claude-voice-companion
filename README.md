@@ -105,7 +105,7 @@ Messages from that time are not repeated later. If GitHub Actions finishes after
 1. Run the `test` command from step 3 above. It checks Python, whether you muted it, your settings, the voice and the GitHub CLI.
 2. Check that your computer is not muted and that the right speaker is selected.
 3. In Claude Code, type `/hooks` and check that the plugin is listed. If not, start a new session.
-4. Look in `companion.log`, in the same folder as `config.json`. It lists what was spoken and what went wrong.
+4. Look in `companion.log`, in the same folder as `config.json`. It lists what was spoken, why a message stayed silent, and what went wrong.
 
 ## Update or remove
 
@@ -132,6 +132,6 @@ Run the tests from this folder. They create audio files but make no sound:
 python -m unittest discover -s tests -t . -v
 ```
 
-To try your changes, start Claude Code with `claude --plugin-dir <path to this folder>`. [docs/spec.md](docs/spec.md) explains the design. To publish a version, raise `version` in `.claude-plugin/plugin.json` in a pull request and merge it.
+To try your changes, start Claude Code with `claude --plugin-dir <path to this folder>`. [docs/spec.md](docs/spec.md) explains the design. Check the style with `pipx run ruff==0.17.6 check .`. To publish a version, raise `version` in `.claude-plugin/plugin.json` and describe it in [CHANGELOG.md](CHANGELOG.md) in a pull request, and merge it.
 
 This is an independent project, not made by Anthropic. It is available under the [MIT license](LICENSE).

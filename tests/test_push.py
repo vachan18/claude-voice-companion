@@ -29,7 +29,7 @@ class PushTest(unittest.TestCase):
             (main.speech, "speak", self.speak),
             (config, "background", lambda arguments, home: self.watched.append(arguments)),
             # Git shows the folder here, because of insteadOf.
-            (events, "remotes_of", lambda cwd: {name: self.public(url) for name, url in remotes(cwd).items()}),
+            (events, "remotes_of", lambda cwd: {remote: self.public(url) for remote, url in remotes(cwd).items()}),
             (ci, "signed_in", lambda *arguments: True),
         ):
             patch = mock.patch.object(target, name, new)

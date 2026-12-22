@@ -6,8 +6,9 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Optional
 
 import config
 import events
@@ -140,5 +141,6 @@ def watch(cwd: str, sha: str, ref: str, where: str, *others: str, home: Path) ->
             if outcome and settings["enabled"] and settings["announce"]["ci"]:
                 speech.speak(events.phrase(WORDS[outcome], {"cwd": cwd}, settings), settings, home)
         os.unlink(home / name)
+        config.delete_old(home.glob("ci-*.lock"), time.time())  # Of watchers that were stopped.
     except Exception as error:
         config.log(home, f"CI watcher error: {type(error).__name__}")

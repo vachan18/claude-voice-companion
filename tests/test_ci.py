@@ -1,8 +1,10 @@
 import copy
 import itertools
 import json
+import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -131,6 +133,15 @@ class WatchTest(unittest.TestCase):
         with mock.patch.object(ci, "result", return_value="passed"):
             self.watch()
         self.assertEqual(list(self.home.glob("ci-*")), [])
+
+    def test_old_lock_files_of_stopped_watchers_are_removed(self):
+        self.home.mkdir()
+        for name, age in (("ci-old.lock", 2 * 86400), ("ci-new.lock", 60), ("speech.lock", 2 * 86400)):
+            (self.home / name).touch()
+            os.utime(self.home / name, (time.time() - age,) * 2)
+        with mock.patch.object(ci, "result", return_value="passed"):
+            self.watch()
+        self.assertEqual({path.name for path in self.home.glob("*.lock")}, {"ci-new.lock", "speech.lock", "log.lock"})
 
     def test_start(self):
         pushed = {"failed": False, "cwd": "/x/My App", "commit": "abc", "ref": "main", "url": "git@github.com:o/r.git"}

@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,16 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(settings, config.DEFAULTS)
         for key in ("enabled", "speed", "min_turn_seconds", "ci"):
             self.assertIn(key, problem)
+
+    def test_impossible_turn_length_is_reported(self):
+        for value in ("NaN", "Infinity", "-Infinity", "-5"):
+            self.write(f'{{"min_turn_seconds": {value}}}')
+            settings, problem = config.read(self.home)
+            self.assertEqual(settings["min_turn_seconds"], 30, value)
+            self.assertIn("min_turn_seconds", problem)
+        for value in (0, 0.5, 90):
+            self.write(json.dumps({"min_turn_seconds": value}))
+            self.assertEqual(config.read(self.home), ({**config.DEFAULTS, "min_turn_seconds": value}, None))
 
     def test_mute_ends_by_itself_or_early(self):
         self.assertIsNone(config.muted_until(self.home, 1000.0))
