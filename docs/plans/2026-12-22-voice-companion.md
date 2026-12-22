@@ -26,7 +26,7 @@ Fixed decisions are DES-001 to DES-012, the sentences in section 3, the settings
 
 ## 3. Tasks
 
-Full test command, from the project root: `python -m unittest discover -s tests -v` (`python3` on macOS).
+Full test command, from the project root: `python -m unittest discover -s tests -t . -v` (`python3` on macOS).
 Each task ends with that command passing and a commit.
 
 ### Task 1: Settings and sentences
@@ -109,7 +109,7 @@ Done when: each live check has a result in the progress log. Mac checks stay "No
 | Check | Command or evidence | Result |
 |---|---|---|
 | AC-001 to AC-015 | Tests and live results above | Not run |
-| Tests on Windows | `python -m unittest discover -s tests -v` | Not run |
+| Tests on Windows | `python -m unittest discover -s tests -t . -v` | Not run |
 | Tests on macOS | GitHub Actions `macos-latest` | Not run |
 | Sound on a real Mac | A person, using `python3 companion test` | Not run |
 | Plugin format | `claude plugin validate .` | Not run |
