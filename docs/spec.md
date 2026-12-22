@@ -121,7 +121,7 @@ A `cd <folder>` at the start of the command is followed, for the project name an
 | Background process after its parent exits | Survived, when started from a normal shell. It also survived the plugin's real hook command and spoke the CI result of a real commit |
 | `gh run list --commit` | Returned all three runs of a commit, 1.2 s |
 
-Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks) and [plugins reference](https://code.claude.com/docs/en/plugins-reference). The exact fields of `Stop`, `StopFailure`, `Notification` and `PostToolUse` were read in summary form, so Task 5 captures real ones. **Nothing has been tested on macOS.**
+Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks) and [plugins reference](https://code.claude.com/docs/en/plugins-reference). The field names used match the reference's own examples for `Stop`, `StopFailure`, `PostToolUse` and `PostToolUseFailure`. Events from a real session are still to be checked (Task 5). **Nothing has been tested on macOS.**
 
 ## 8. Acceptance criteria
 
