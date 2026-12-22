@@ -41,6 +41,18 @@ class MainTest(unittest.TestCase):
         self.hook({"hook_event_name": "StopFailure", "cwd": "/x/api"})
         self.assertEqual(self.spoken, ["Claude stopped with an error in api."])
 
+    def test_push_starts_the_ci_watcher_unless_switched_off(self):
+        push = {"hook_event_name": "PostToolUse", "cwd": "/x/api", "tool_name": "Bash",
+                "tool_input": {"command": "git push"}, "tool_response": "   1a2b3c4..5d6e7f8  main -> main"}
+        with mock.patch.object(main.ci, "start") as start:
+            self.hook(push)
+            start.assert_called_once_with("/x/api", "main", self.home)
+            for settings in ({"announce": {"ci": False}}, {"enabled": False}):
+                start.reset_mock()
+                (self.home / "config.json").write_text(json.dumps(settings), encoding="utf-8")
+                self.hook(push)
+                start.assert_not_called()
+
     def test_bad_input_is_silent(self):
         for raw in (b"", b"{oops", b"[]", b"null", b"\xff\xfe", b'{"hook_event_name": ["x"]}'):
             self.hook(raw)

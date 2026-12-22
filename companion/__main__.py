@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+import ci
 import config
 import events
 import speech
@@ -31,6 +32,9 @@ def hook(raw: bytes, home: Path) -> None:
         if text:
             worked = speech.speak(text, settings, home)
             config.log(home, f"{payload['hook_event_name']}: {'spoken' if worked else 'not spoken'}")
+        ref = events.pushed_ref(payload)
+        if ref and settings["enabled"] and settings["announce"]["ci"]:
+            ci.start(str(payload.get("cwd") or ""), ref, home)
     except Exception as error:
         config.log(home, f"internal error: {type(error).__name__}")
 
@@ -61,6 +65,9 @@ def main(arguments: list) -> int:
         return check(home)
     if command == "voices":
         print("\n".join(speech.voices()))
+        return 0
+    if command == "watch" and len(arguments) == 3:  # Started by ci.py, not by people.
+        ci.watch(arguments[1], arguments[2], home)
         return 0
     print(__doc__)
     return 2

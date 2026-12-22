@@ -95,7 +95,7 @@ An empty `voice` uses the system default. An unknown voice falls back to the def
 4. Any run that ends as `failure`, `timed_out`, `startup_failure` or `action_required`: say failed at once and end.
 5. All runs complete in two checks in a row: say cancelled if any was cancelled, otherwise passed.
 6. End after 60 minutes, or after 5 `gh` errors in a row, and say "I could not get the CI result for {project}."
-7. If `gh` is missing or signed out, log it and do not start.
+7. If `gh` is missing or signed out, or the project has no GitHub remote, log it and do not start.
 
 **Known limit:** if Claude runs `cd other-repo && git push`, the hook reports the original folder, so the CI result can be missed.
 
