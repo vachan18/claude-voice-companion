@@ -1,4 +1,4 @@
-"""Claude Voice Companion. Commands: hook, test, voices."""
+"""Claude Voice Companion. Commands: hook, test [voice], voices."""
 import json
 import os
 import platform
@@ -40,8 +40,9 @@ def hook(raw: bytes, home: Path) -> None:
         config.log(home, f"internal error: {type(error).__name__}")
 
 
-def check(home: Path) -> int:
+def check(home: Path, voice: str = "") -> int:
     settings, problem = config.read(home)
+    settings["voice"] = voice or settings["voice"]
     print(f"Python:     {platform.python_version()} on {platform.system()}")
     print(f"Settings:   {home / 'config.json'}: {problem or 'OK'}")
     if not settings["enabled"]:
@@ -63,7 +64,7 @@ def main(arguments: list) -> int:
         hook(sys.stdin.buffer.read(), home)
         return 0
     if command == "test":
-        return check(home)
+        return check(home, " ".join(arguments[1:]))
     if command == "voices":
         print("\n".join(speech.voices()))
         return 0

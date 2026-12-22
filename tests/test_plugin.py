@@ -29,10 +29,16 @@ def hooks():
 class PluginTest(unittest.TestCase):
     def test_every_event_is_connected_in_the_background(self):
         self.assertEqual(set(hooks()), {
-            "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure"})
+            "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure",
+            "PreToolUse"})
         for event, entries in hooks().items():
             for entry in entries:
                 self.assertIs(entry["async"], True, event)
+
+    def test_answered_questions_reach_the_plugin(self):
+        data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+            self.assertIn("AskUserQuestion", data[event][0]["matcher"].split("|"), event)
 
     def test_marketplace_lists_the_plugin(self):
         folder = ROOT / ".claude-plugin"

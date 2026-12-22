@@ -109,6 +109,13 @@ class MainTest(unittest.TestCase):
         for word in ("Python", "Settings", "could not be read", "Voice", "GitHub CLI", "Speech"):
             self.assertIn(word, out.getvalue())
 
+    def test_test_command_can_try_a_voice(self):
+        with mock.patch.object(main.speech, "speak", return_value=True) as speak, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main.check(self.home, "Mark"), 0)
+        self.assertEqual(speak.call_args[0][1]["voice"], "Mark")
+        self.assertIn("Mark", out.getvalue())
+
     def test_test_command_fails_when_speech_fails(self):
         with mock.patch.object(main.speech, "speak", return_value=False), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main.check(self.home), 1)
