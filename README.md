@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.png" width="160" alt="Voice Companion icon"></p>
+
 # Voice Companion for Claude Code
 
 A Claude Code plugin that tells you aloud when Claude needs you.
