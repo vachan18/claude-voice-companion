@@ -10,9 +10,13 @@ Working in another tab while Claude Code runs? This plugin tells you aloud when 
 
 It uses the voice built into macOS or Windows. There is no app window, account, paid service or extra Python package. This is an independent project, not made by Anthropic.
 
+## Status
+
+Early version. The automated tests create real speech on Windows and macOS. The sound has been heard on Windows 11 only. Not checked yet: the sound on a real Mac, and permission alerts in the VS Code extension.
+
 ## Install
 
-You need Claude Code and Python 3.9 or newer. For CI results you also need the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+Download or clone this repository first. You need Claude Code and Python 3.9 or newer. For CI results you also need the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 
 ### Windows 10 and 11
 
@@ -50,7 +54,7 @@ You need Claude Code and Python 3.9 or newer. For CI results you also need the [
 `--plugin-dir` loads the plugin for one session. To install it, including for VS Code, run these on either system and then start a new session:
 
 ```text
-claude plugin marketplace add "/path/to/claude-voice-companion"
+claude plugin marketplace add vachan18/claude-voice-companion
 claude plugin install voice-companion@voice-companion
 ```
 

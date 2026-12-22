@@ -1,7 +1,7 @@
 import copy
+import os
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -9,6 +9,7 @@ from tests import ROOT  # noqa: F401
 import config
 import events
 
+PUSHED_AT = 1700000000  # A fixed time for git, so a slow computer cannot change the result.
 UPDATED = "To https://github.com/o/r.git\n   1a2b3c4..5d6e7f8  main -> main\n"
 NEW = "To github.com:o/r.git\n * [new branch]      feat/x -> feat/x\nbranch 'feat/x' set up to track 'origin/feat/x'.\n"
 FORCED = "To github.com:o/r.git\n + 1a2b3c4...5d6e7f8 feat/x -> feat/x (forced update)\n"
@@ -185,11 +186,12 @@ class QuietPushTest(unittest.TestCase):
 
     def git(self, *arguments):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
-                       cwd=self.repo, check=True, capture_output=True)
+                       cwd=self.repo, check=True, capture_output=True,
+                       env={**os.environ, "GIT_COMMITTER_DATE": f"{PUSHED_AT} +0000"})
 
     def ref(self, command="git push -q origin feat/x 2>&1 | tail -1", output="", event="PostToolUse", later=0, **extra):
         payload = tool(command, output, event, cwd=str(self.repo), **extra)
-        return events.pushed_ref(payload, time.time() + later)
+        return events.pushed_ref(payload, PUSHED_AT + 1 + later)
 
     def test_quiet_push_with_and_without_upstream(self):
         self.assertIsNone(self.ref())
