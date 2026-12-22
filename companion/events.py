@@ -19,6 +19,7 @@ PUSHED = re.compile(
 FAILED = re.compile(r"^\s*!\s+\[(?:remote )?rejected\]|^error: failed to push some refs", re.M)
 LEADING_CD = re.compile(r"""\s*cd\s+("[^"$`]+"|'[^']+'|(?:\\ |[^\s"'$`;&|])+)\s*(?:&&|;|\n)""")
 DAY = 86400
+SAME_DIALOG = 20  # Seconds in which a permission notification can belong to a question.
 
 
 def _project(payload: dict) -> str:
@@ -97,42 +98,64 @@ def pushed_ref(payload: dict, now: float) -> Optional[str]:
     return None if "Everything up-to-date" in output else _recorded_push(payload, now)
 
 
+def _session_file(payload: dict, home: Path) -> Path:
+    folder = home / "sessions"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / hashlib.sha256(str(payload.get("session_id")).encode()).hexdigest()[:16]
+
+
+def _seconds_since(path: Path, now: float) -> Optional[float]:
+    try:
+        return now - float(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _question_file(payload: dict, home: Path) -> Path:
+    path = _session_file(payload, home)
+    return path.with_name(path.name + "-question")
+
+
 def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
     """Seconds since this session's last prompt or stop, or None. Restarts the count.
 
     Counting from the last stop keeps quiet when another plugin's Stop hook makes Claude
     continue briefly and stop again.
     """
-    folder = home / "sessions"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / hashlib.sha256(str(payload.get("session_id")).encode()).hexdigest()[:16]
-    try:
-        started = float(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        started = None
+    path = _session_file(payload, home)
+    seconds = _seconds_since(path, now)
     path.write_text(str(now), encoding="utf-8")
-    for other in folder.iterdir():
+    for other in path.parent.iterdir():
         try:
             if now - other.stat().st_mtime > DAY:
                 other.unlink()
         except OSError:
             pass
-    return None if started is None else now - started
+    return seconds
 
 
 def _message(payload: dict, settings: dict, home: Path, now: float):
-    """Return the announcement's switch and its words, or None."""
+    """Return the announcement's switch, its words and any special ending, or None."""
     event = payload.get("hook_event_name")
+    if event == "PreToolUse" and payload.get("tool_name") == "AskUserQuestion":
+        _question_file(payload, home).write_text(str(now), encoding="utf-8")
+        return "permission", "Claude has a question in"
     if event == "Notification":
-        return {
-            "permission_prompt": ("permission", "permission needed in"),
-            "elicitation_dialog": ("permission", "Claude has a question in"),
-        }.get(str(payload.get("notification_type")))
+        kind = payload.get("notification_type")
+        if kind == "elicitation_dialog":
+            return "permission", "Claude has a question in"
+        if kind == "permission_prompt":
+            asked = _seconds_since(_question_file(payload, home), now)
+            if asked is None or asked > SAME_DIALOG:
+                return "permission", "permission needed in"
     if event == "UserPromptSubmit":
         _turn_seconds(payload, home, now)
     elif event == "Stop":
         seconds = _turn_seconds(payload, home, now)
         if seconds is None or seconds >= settings["min_turn_seconds"]:
+            tasks = payload.get("background_tasks")  # Holds only tasks that are still running.
+            if isinstance(tasks, list) and tasks:
+                return "finished", "Claude finished in", ", but background work is still running."
             return "finished", "Claude finished in"
     elif event == "StopFailure":
         if payload.get("error") == "rate_limit":
@@ -146,14 +169,14 @@ def _message(payload: dict, settings: dict, home: Path, now: float):
     return None
 
 
-def phrase(words: str, payload: dict, settings: dict) -> str:
+def phrase(words: str, payload: dict, settings: dict, ending: str = ".") -> str:
     name = " ".join(settings["name"].replace("[", " ").replace("]", " ").split())
     text = f"{name}, {words}" if name else words[0].upper() + words[1:]
-    return f"{text} {_project(payload)}."
+    return f"{text} {_project(payload)}{ending}"
 
 
 def sentence(payload: dict, settings: dict, home: Path, now: float) -> Optional[str]:
     message = _message(payload, settings, home, now)
     if not message or not settings["enabled"] or not settings["announce"][message[0]]:
         return None
-    return phrase(message[1], payload, settings)
+    return phrase(message[1], payload, settings, *message[2:])

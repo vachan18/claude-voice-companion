@@ -29,7 +29,8 @@ def hooks():
 class PluginTest(unittest.TestCase):
     def test_every_event_is_connected_in_the_background(self):
         self.assertEqual(set(hooks()), {
-            "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure"})
+            "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure",
+            "PreToolUse"})
         for event, entries in hooks().items():
             for entry in entries:
                 self.assertIs(entry["async"], True, event)
