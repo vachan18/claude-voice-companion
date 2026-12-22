@@ -20,6 +20,12 @@ LOG_LINES = 200
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def run(command: list, cwd: str) -> subprocess.CompletedProcess:
+    """Run git or gh without a shell, a window or a prompt."""
+    return subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=20,
+                          creationflags=NO_WINDOW)
+
+
 def log(home: Path, text: str) -> None:
     """Add a line to the log. Never pass prompts, commands or replies to this."""
     try:

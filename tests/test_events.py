@@ -1,5 +1,7 @@
 import copy
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -78,12 +80,12 @@ class EventsTest(unittest.TestCase):
         for output, ref in ((UPDATED, "main"), (NEW, "feat/x"), (FORCED, "feat/x")):
             payload = tool("git add . && git -C sub push -u origin x 2>&1 | tail -n 3", output)
             self.assertEqual(self.say(payload), "Sam, code pushed from My App.")
-            self.assertEqual(events.pushed_ref(payload), ref)
+            self.assertEqual(events.pushed_ref(payload, 1000.0), ref)
 
     def test_push_from_powershell_and_text_response(self):
         payload = tool("git push", name="PowerShell")
         payload["tool_response"] = UPDATED.replace("\n", "\r\n")
-        self.assertEqual(events.pushed_ref(payload), "main")
+        self.assertEqual(events.pushed_ref(payload, 1000.0), "main")
 
     def test_things_that_are_not_pushes(self):
         fetched = "From github.com:o/r\n   1a2b3c4..5d6e7f8  main -> origin/main\nEverything up-to-date\n"
@@ -98,13 +100,13 @@ class EventsTest(unittest.TestCase):
             tool("git push", UPDATED, name="Read"),
         ):
             self.assertIsNone(self.say(payload), payload)
-            self.assertIsNone(events.pushed_ref(payload), payload)
+            self.assertIsNone(events.pushed_ref(payload, 1000.0), payload)
 
     def test_failed_pushes(self):
         failed = "Sam, git push failed in My App."
         self.assertEqual(self.say(tool("git push", REJECTED, "PostToolUseFailure")), failed)
         self.assertEqual(self.say(tool("git push 2>&1 | tail -5", REJECTED)), failed)
-        self.assertIsNone(events.pushed_ref(tool("git push | cat", REJECTED)))
+        self.assertIsNone(events.pushed_ref(tool("git push | cat", REJECTED), 1000.0))
         self.assertIsNone(self.say(tool("npm test", "1 failed", "PostToolUseFailure")))
 
     def test_project_and_name(self):
@@ -136,6 +138,89 @@ class EventsTest(unittest.TestCase):
     def test_odd_payloads_are_ignored(self):
         for payload in ({}, {"hook_event_name": "Other"}, {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": None}):
             self.assertIsNone(self.say(payload))
+
+
+class LocatedTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        (self.base / "main app").mkdir()
+        (self.base / "other app" / "api").mkdir(parents=True)
+
+    def folder(self, command, event="PostToolUse"):
+        payload = tool(command, event=event, cwd=str(self.base / "main app"))
+        return Path(events.located(payload)["cwd"]).resolve()
+
+    def test_follows_a_leading_cd(self):
+        other = self.base / "other app"
+        self.assertEqual(self.folder('cd "../other app" && git push -q'), other)
+        self.assertEqual(self.folder("cd '../other app'; git push"), other)
+        self.assertEqual(self.folder("cd ../other\\ app/api && git push"), other / "api")
+        self.assertEqual(self.folder(f'cd "{other.as_posix()}"\ngit push', "PostToolUseFailure"), other)
+
+    def test_follows_git_bash_style_windows_paths(self):
+        if self.base.drive:
+            path = "/" + self.base.drive[0].lower() + self.base.as_posix()[2:] + "/other app"
+            self.assertEqual(self.folder(f'cd "{path}" && git push'), self.base / "other app")
+
+    def test_otherwise_keeps_the_session_folder(self):
+        for command in ("git push", 'cd "$APP" && git push', "cd missing && git push", "cd && git push", "cdx && git push"):
+            self.assertEqual(self.folder(command), self.base / "main app", command)
+        self.assertEqual(events.located({"cwd": "/x"}), {"cwd": "/x"})
+
+
+class QuietPushTest(unittest.TestCase):
+    """`git push -q` prints nothing, so git's own record of the push is the evidence."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = Path(folder.name) / "My App"
+        self.repo.mkdir()
+        self.git("init", "-q", "--bare", "../remote.git")
+        self.git("init", "-q", "-b", "feat/x")
+        self.git("remote", "add", "origin", "../remote.git")
+        self.git("commit", "-q", "--allow-empty", "-m", "one")
+
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
+                       cwd=self.repo, check=True, capture_output=True)
+
+    def ref(self, command="git push -q origin feat/x 2>&1 | tail -1", output="", event="PostToolUse", later=0, **extra):
+        payload = tool(command, output, event, cwd=str(self.repo), **extra)
+        return events.pushed_ref(payload, time.time() + later)
+
+    def test_quiet_push_with_and_without_upstream(self):
+        self.assertIsNone(self.ref())
+        self.git("push", "-q", "origin", "feat/x")
+        self.assertEqual(self.ref(), "feat/x")
+        self.git("commit", "-q", "--allow-empty", "-m", "two")
+        self.git("push", "-q", "-u", "origin", "feat/x")
+        self.assertEqual(self.ref(), "feat/x")
+
+    def test_push_counts_when_a_later_part_of_the_command_failed(self):
+        self.git("push", "-q", "origin", "feat/x")
+        self.assertEqual(self.ref("git push -q && gh pr checks", "pending", "PostToolUseFailure"), "feat/x")
+
+    def test_older_push_is_not_announced_again(self):
+        self.git("push", "-q", "origin", "feat/x")
+        self.assertIsNone(self.ref(later=30, duration_ms=2000))
+        self.assertEqual(self.ref(later=30, duration_ms=40000), "feat/x")
+        self.assertIsNone(self.ref(later=300))
+
+    def test_not_a_completed_push(self):
+        self.git("push", "-q", "origin", "feat/x")
+        self.assertIsNone(self.ref("git push --dry-run -q"))
+        self.assertIsNone(self.ref("git status"))
+        self.assertIsNone(self.ref(output="Everything up-to-date"))
+        self.assertIsNone(self.ref(output=REJECTED))
+
+    def test_fetch_is_not_a_push(self):
+        self.git("push", "-q", "origin", "feat/x")
+        self.git("update-ref", "-d", "refs/remotes/origin/feat/x")
+        self.git("fetch", "-q", "origin")
+        self.assertIsNone(self.ref("git fetch -q; git push -q"))
 
 
 if __name__ == "__main__":

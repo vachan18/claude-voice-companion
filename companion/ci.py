@@ -25,9 +25,7 @@ WORDS = {
 }
 
 
-def _run(command: list, cwd: str) -> subprocess.CompletedProcess:
-    return subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=20,
-                          creationflags=config.NO_WINDOW)
+_run = config.run
 
 
 def _signed_in(gh: str, cwd: str) -> bool:

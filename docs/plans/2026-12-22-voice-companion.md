@@ -118,7 +118,8 @@ Done when: each live check has a result in the progress log. Mac checks stay "No
 
 | Date | Task | State | Evidence | Notes |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-22 | Tasks 1 to 4 | Done | 60 tests pass on Windows, Python 3.14; `claude plugin validate .` passes | A test found that a CI start failure also lost the push message; fixed |
+| 2026-12-22 | Task 5 | In progress | A push event sent through the real hook command spoke, then spoke the real CI result 20 s later | Sessions with real hooks, VS Code and macOS: not run |
 
 ## 6. Open questions and deviations
 
@@ -129,3 +130,4 @@ Done when: each live check has a result in the progress log. Mac checks stay "No
 | Plugin is named `voice-companion`, not `claude-voice-companion` | `claude plugin validate` rejects names starting with `claude-` | Builder, required by the tool | 2026-12-22 |
 | Tests run with `-t .` added | Needed so the test folder can share its path setup | Builder | 2026-12-22 |
 | `Stop` restarts the turn timer | Other plugins' Stop hooks make Claude stop twice; this avoids a repeated message | Builder | 2026-12-22 |
+| Quiet pushes and a leading `cd` are handled | The owner's history showed most real pushes would have been missed | Builder | 2026-12-22 |

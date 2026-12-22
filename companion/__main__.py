@@ -28,11 +28,12 @@ def hook(raw: bytes, home: Path) -> None:
             config.log(home, "ignored a hook with unreadable input")
             return
         settings = config.load(home)
-        text = events.sentence(payload, settings, home, time.time())
+        payload, now = events.located(payload), time.time()
+        text = events.sentence(payload, settings, home, now)
+        ref = events.pushed_ref(payload, now)
         if text:
             worked = speech.speak(text, settings, home)
             config.log(home, f"{payload['hook_event_name']}: {'spoken' if worked else 'not spoken'}")
-        ref = events.pushed_ref(payload)
         if ref and settings["enabled"] and settings["announce"]["ci"]:
             ci.start(str(payload.get("cwd") or ""), ref, home)
     except Exception as error:

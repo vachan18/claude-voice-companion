@@ -1,8 +1,13 @@
 """Turn a Claude Code hook event into a sentence, or nothing."""
 import hashlib
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Optional
+
+import config
 
 SHELL_TOOLS = ("Bash", "PowerShell")
 PUSH_COMMAND = re.compile(r"\bgit\b[^|;&\n]*\bpush\b([^|;&\n]*)")
@@ -12,6 +17,7 @@ PUSHED = re.compile(
     r"^\s*(?:[0-9a-f]+\.\.[0-9a-f]+|\+\s*[0-9a-f]+\.\.\.[0-9a-f]+|\*\s+\[new [^\]]+\])\s+(\S+)\s+->\s+\S+"
 )
 FAILED = re.compile(r"^\s*!\s+\[(?:remote )?rejected\]|^error: failed to push some refs", re.M)
+LEADING_CD = re.compile(r"""\s*cd\s+("[^"$`]+"|'[^']+'|(?:\\ |[^\s"'$`;&|])+)\s*(?:&&|;|\n)""")
 DAY = 86400
 
 
@@ -37,10 +43,48 @@ def _push_output(payload: dict) -> Optional[str]:
     return f"{response or ''}\n{payload.get('error') or ''}"
 
 
-def pushed_ref(payload: dict) -> Optional[str]:
+def located(payload: dict) -> dict:
+    """The same event, placed in the folder that a leading `cd` moved the command to."""
+    tool_input = payload.get("tool_input")
+    match = LEADING_CD.match(str(tool_input.get("command") or "")) if isinstance(tool_input, dict) else None
+    if not match:
+        return payload
+    target = match.group(1).strip("\"'").replace("\\ ", " ")
+    if os.name == "nt":  # Git Bash writes C:\\work as /c/work.
+        target = re.sub(r"^/([a-zA-Z])(?=/|$)", r"\1:", target)
+    folder = os.path.normpath(os.path.join(str(payload.get("cwd") or ""), os.path.expanduser(target)))
+    return {**payload, "cwd": folder} if os.path.isdir(folder) else payload
+
+
+def _recorded_push(payload: dict, now: float) -> Optional[str]:
+    """The current branch, if git recorded a push of it while the command ran.
+
+    This finds `git push -q`, which prints nothing, and pushes whose output was filtered.
+    """
+    git, cwd = shutil.which("git"), str(payload.get("cwd") or "")
+    duration = payload.get("duration_ms")
+    since = now - (duration / 1000 + 5 if isinstance(duration, (int, float)) else 120)
+    try:
+        if not git or not cwd:
+            return None
+        branch = config.run([git, "symbolic-ref", "--short", "HEAD"], cwd).stdout.decode("utf-8").strip()
+        if not branch:
+            return None
+        copies = config.run([git, "for-each-ref", "--format=%(refname)", "refs/remotes/*/" + branch], cwd)
+        for ref in copies.stdout.decode("utf-8").split():
+            entry = config.run([git, "reflog", "show", "-1", "--date=unix", "--format=%gd %gs", ref], cwd)
+            found = re.search(r"@\{(\d+)\} update by push", entry.stdout.decode("utf-8"))
+            if found and int(found.group(1)) >= since:
+                return branch
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def pushed_ref(payload: dict, now: float) -> Optional[str]:
     """The local branch or tag that a completed push sent, or None."""
     output = _push_output(payload)
-    if output is None or payload.get("hook_event_name") != "PostToolUse" or FAILED.search(output):
+    if output is None or FAILED.search(output):
         return None
     fetching = False
     for line in output.splitlines():
@@ -50,7 +94,7 @@ def pushed_ref(payload: dict) -> Optional[str]:
         match = PUSHED.match(line)
         if match and not fetching:
             return match.group(1)
-    return None
+    return None if "Everything up-to-date" in output else _recorded_push(payload, now)
 
 
 def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
@@ -95,7 +139,7 @@ def _message(payload: dict, settings: dict, home: Path, now: float):
             return "error", "Claude hit a rate limit in"
         return "error", "Claude stopped with an error in"
     elif event in ("PostToolUse", "PostToolUseFailure"):
-        if pushed_ref(payload):
+        if pushed_ref(payload, now):
             return "push", "code pushed from"
         if FAILED.search(_push_output(payload) or ""):
             return "push", "git push failed in"

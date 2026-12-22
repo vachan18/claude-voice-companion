@@ -38,7 +38,7 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-005 | Save the time of each prompt; at `Stop`, speak only after `min_turn_seconds` (30) | 177 "finished" alerts in the existing log | Announcing every turn; set 0 to get this |
 | DES-006 | One operating-system file lock around speech. A message that waits over 60 seconds is dropped and logged | No overlap and no queue service. The OS frees the lock if a process dies. Order between waiting messages is not guaranteed | A queue service: a permanent process to manage |
 | DES-007 | Send the sentence to the voice program through standard input | Names with quotes or `$()` cannot become commands | Putting text into the command line |
-| DES-008 | Recognize a push from git's own output (`old..new  main -> main`) as well as the command | `echo "git push"`, dry runs and "Everything up-to-date" stay silent | Matching the command only |
+| DES-008 | Recognize a push from git's output (`old..new  main -> main`) or, if it printed none, from git's record of a push of the current branch while the command ran | `git push -q` prints nothing: 152 of 182 real pushes in the owner's history. `echo "git push"`, dry runs and "Everything up-to-date" stay silent | Matching the command only |
 | DES-009 | A detached watcher runs `gh run list --commit <sha>` every 15 seconds | Covers all workflows for that commit and survives the hook ending | `gh run watch`: follows one run only |
 | DES-010 | Settings, state and log in `~/.claude/voice-companion/` | Same path form on both systems; survives plugin updates | Plugin options: not a shared JSON file as required |
 | DES-011 | Announce errors from `StopFailure` only, plus failed pushes | The turn has really stopped and needs the user | `PostToolUseFailure` for every tool: constant alerts for problems Claude fixes itself |
@@ -97,7 +97,9 @@ An empty `voice` uses the system default. An unknown voice falls back to the def
 6. End after 60 minutes, or after 5 `gh` errors in a row, and say "I could not get the CI result for {project}."
 7. If `gh` is missing or signed out, or the project has no GitHub remote, log it and do not start.
 
-**Known limit:** if Claude runs `cd other-repo && git push`, the hook reports the original folder, so the CI result can be missed.
+A `cd <folder>` at the start of the command is followed, for the project name and for CI: 140 of the same 182 pushes begin that way.
+
+**Known limits:** `git -C <folder> push`, a `cd` later in the command or one using a variable, and quiet pushes of a tag or of a branch that is not checked out can be missed.
 
 ## 6. Failures and safety
 
@@ -116,7 +118,7 @@ An empty `voice` uses the system default. An unknown voice falls back to the def
 | System.Speech through `powershell.exe`, text by standard input with quotes, `$()`, backticks and an accent; script folder with spaces; audio sent to null | Worked, 0.46 s |
 | Installed voices | David and Zira |
 | Four processes sharing the lock | No overlap |
-| Background process after its parent exits | Survived, when started from a normal shell. Not yet tested from a real hook |
+| Background process after its parent exits | Survived, when started from a normal shell. It also survived the plugin's real hook command and spoke the CI result of a real commit |
 | `gh run list --commit` | Returned all three runs of a commit, 1.2 s |
 
 Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks) and [plugins reference](https://code.claude.com/docs/en/plugins-reference). The exact fields of `Stop`, `StopFailure`, `Notification` and `PostToolUse` were read in summary form, so Task 5 captures real ones. **Nothing has been tested on macOS.**

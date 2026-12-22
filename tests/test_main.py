@@ -11,7 +11,6 @@ from pathlib import Path
 from unittest import mock
 
 from tests import ROOT
-import config
 
 spec = importlib.util.spec_from_file_location("companion_main", ROOT / "companion" / "__main__.py")
 main = importlib.util.module_from_spec(spec)
@@ -52,6 +51,16 @@ class MainTest(unittest.TestCase):
                 (self.home / "config.json").write_text(json.dumps(settings), encoding="utf-8")
                 self.hook(push)
                 start.assert_not_called()
+
+    def test_push_from_another_folder_names_that_folder(self):
+        other = self.home / "other app"
+        other.mkdir()
+        with mock.patch.object(main.ci, "start") as start:
+            self.hook({"hook_event_name": "PostToolUse", "cwd": str(self.home), "tool_name": "Bash",
+                       "tool_input": {"command": 'cd "other app" && git push'},
+                       "tool_response": "   1a2b3c4..5d6e7f8  main -> main"})
+        self.assertEqual(self.spoken, ["Code pushed from other app."])
+        start.assert_called_once_with(str(other), "main", self.home)
 
     def test_bad_input_is_silent(self):
         for raw in (b"", b"{oops", b"[]", b"null", b"\xff\xfe", b'{"hook_event_name": ["x"]}'):
