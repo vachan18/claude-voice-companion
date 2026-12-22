@@ -1,6 +1,6 @@
 {
   "name": "voice-companion",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tells you aloud when Claude Code needs permission, finishes, stops on an error or pushes code, and whether CI passed. Works on macOS and Windows.",
   "author": {
     "name": "Vachan U S"

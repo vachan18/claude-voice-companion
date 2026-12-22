@@ -2,6 +2,7 @@
 import copy
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -11,7 +12,7 @@ DEFAULTS = {
     "voice": "",
     "speed": "normal",
     "min_turn_seconds": 30,
-    "announce": {"permission": True, "finished": True, "error": True, "push": True, "ci": True},
+    "announce": {"permission": True, "finished": True, "error": True, "push": True, "ci": True, "update": True},
 }
 SPEEDS = ("slow", "normal", "fast")
 LOG_LINES = 200
@@ -24,6 +25,20 @@ def run(command: list, cwd: str) -> subprocess.CompletedProcess:
     """Run git or gh without a shell, a window or a prompt."""
     return subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=20,
                           creationflags=NO_WINDOW)
+
+
+def background(arguments: list, home: Path) -> None:
+    """Start this program again so that it outlives the hook."""
+    command = [sys.executable, str(Path(__file__).resolve().parent), *arguments]
+    options = {"cwd": str(home), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if sys.platform != "win32":
+        subprocess.Popen(command, start_new_session=True, **options)
+        return
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+    except OSError:  # The terminal or editor does not allow leaving its process group.
+        subprocess.Popen(command, creationflags=flags, **options)
 
 
 def log(home: Path, text: str) -> None:

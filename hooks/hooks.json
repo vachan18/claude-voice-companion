@@ -81,6 +81,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" update || python \"${CLAUDE_PLUGIN_ROOT}/companion\" update",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

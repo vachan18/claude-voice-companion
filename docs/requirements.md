@@ -50,6 +50,7 @@
 | REQ-008 | Detect the operating system and use its built-in voice | Must | AC-008 |
 | REQ-009 | Read one JSON settings file with the same format on both systems: name, voice, speed, and each announcement on or off | Must | AC-009 |
 | REQ-010 | Offer a command that speaks a test message and reports setup problems | Must | AC-010 |
+| REQ-011 | Tell the user, when a session starts, that a newer version has been published and how to update | Should | AC-020 |
 
 Individual tool failures, such as a failing test, are not announced. Claude usually handles them itself and the alerts would be constant.
 
@@ -65,7 +66,7 @@ Individual tool failures, such as a failing test, are not announced. Claude usua
 
 ## 6. Security and privacy
 
-Only fixed sentences, the project folder name and the user's chosen name are spoken. Anyone nearby can hear the project name. The only network use is the user's own `gh`.
+Only fixed sentences, the project folder name and the user's chosen name are spoken. Anyone nearby can hear the project name. The network is used only by the user's own `gh` and by a daily read of this plugin's public version number.
 
 ## 7. Success measure
 

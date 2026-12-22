@@ -22,10 +22,11 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | File | Job | Knows about the OS? |
 |---|---|---|
 | `companion/__main__.py` | Commands `hook`, `test`, `voices`, `watch` | No |
-| `companion/config.py` | Read settings, fill in defaults, write the log | No |
+| `companion/config.py` | Read settings, write the log, start other programs | Only to start a background process |
 | `companion/events.py` | Turn hook JSON into a sentence or nothing | No |
 | `companion/speech.py` | Take turns speaking; macOS and Windows voices | Yes |
-| `companion/ci.py` | Start the watcher and check GitHub Actions | Only to start a background process |
+| `companion/ci.py` | Check GitHub Actions for a pushed commit | No |
+| `companion/updates.py` | Check for a newer version of the plugin | No |
 
 ## 2. Decisions
 
@@ -47,6 +48,8 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-014 | Accept voice names without "Microsoft" or "Desktop"; `companion test <voice>` plays one | Easier to choose by listening | Exact names only |
 | DES-015 | Announce `AskUserQuestion` from `PreToolUse`; until it is answered, skip a `permission_prompt` in that session for up to 20 seconds | These questions have no notification type, and VS Code may send a permission notification for the same dialog | Waiting for a notification: may never come |
 | DES-016 | Say that background work is still running when `Stop` lists any | The turn is over but the work is not | Silence: a development server would hide every finished turn |
+| DES-017 | At session start, at most once a day, read `version` from `plugin.json` on the repository's main branch with `curl` and a 2-second limit | That is the version Claude Code installs. `curl` comes with both systems, and its limit covers a missing network | GitHub releases: can differ from what is installed. Relying on auto-update: off by default for third-party plugins |
+| DES-018 | Show the notice from a normal (not background) hook in every session until updated; say it aloud once per version | Claude Code does not show the user messages from background hooks | Updating without asking: the user should decide |
 
 ## 3. Hook events and sentences
 
@@ -57,6 +60,7 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | `Notification` | `permission_prompt` | "{name}, permission needed in {project}." |
 | `Notification` | `elicitation_dialog` | "{name}, Claude has a question in {project}." |
 | `PreToolUse` (AskUserQuestion) | always | "{name}, Claude has a question in {project}." |
+| `SessionStart` (startup, resume) | a newer version exists | "{name}, Voice Companion version 0.3.0 is available." and the update commands on screen |
 | `UserPromptSubmit` | always | Nothing. Saves the start time |
 | `Stop` | turn was long enough | "{name}, Claude finished in {project}." |
 | `Stop` | long enough, with background tasks | "{name}, Claude finished in {project}, but background work is still running." |
@@ -80,7 +84,7 @@ CI: "{name}, CI passed in {project}." / "CI failed" / "CI was cancelled".
   "speed": "normal",
   "min_turn_seconds": 30,
   "announce": {
-    "permission": true, "finished": true, "error": true, "push": true, "ci": true
+    "permission": true, "finished": true, "error": true, "push": true, "ci": true, "update": true
   }
 }
 ```
@@ -152,6 +156,7 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 | REQ-002 | DES-016 | AC-017: background work is mentioned only when some is running | TEST-017: `test_events` |
 | REQ-008 | DES-013 | AC-018: every listed voice can speak; an unknown one falls back | TEST-018: `test_speech` on both CI systems |
 | REQ-008 | DES-013 | AC-019: if the newer Windows system fails, the older one speaks | TEST-019: `test_speech` |
+| REQ-011 | DES-017 | AC-020: a newer version is shown with its commands and spoken once; failures, older versions and the off switch are silent | TEST-020: `test_updates`, live |
 
 ## 9. Rollout
 

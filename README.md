@@ -79,7 +79,7 @@ Create `config.json` in `~/.claude/voice-companion/` (on Windows, `C:\Users\<you
 | `voice` | empty | A voice from the list below; empty means the voice chosen in the system's settings |
 | `speed` | `"normal"` | `"slow"`, `"normal"` or `"fast"` |
 | `min_turn_seconds` | `30` | Say "finished" only after turns this long; `0` means every turn |
-| `announce` | all `true` | Switches for `permission`, `finished`, `error`, `push` and `ci` |
+| `announce` | all `true` | Switches for `permission`, `finished`, `error`, `push`, `ci` and `update` |
 
 ### Choose a voice
 
@@ -108,6 +108,19 @@ Put the name you like in `"voice"`. More voices can be added in the system's spe
 2. Read `companion.log` in the settings folder. If it has no line for the event, the hook did not run: check that `/hooks` in Claude Code lists this plugin.
 3. Check that the system is not muted and that the right speaker is selected.
 
+## Updates
+
+When a newer version is published, the plugin tells you as a session starts: once aloud, and on screen until you update. To update, run these and start a new session:
+
+```text
+claude plugin marketplace update voice-companion
+claude plugin update voice-companion@voice-companion
+```
+
+To update automatically instead, run `/plugin` in Claude Code, open **Marketplaces**, select `voice-companion` and turn on auto-update.
+
+The check reads this repository's version number from GitHub at most once a day and sends nothing about you or your projects. To turn it off, set `"announce": { "update": false }`. Versions before 0.3.0 do not have this check.
+
 ## Remove
 
 Run `claude plugin uninstall voice-companion@voice-companion` and delete `~/.claude/voice-companion/`.
@@ -115,3 +128,5 @@ Run `claude plugin uninstall voice-companion@voice-companion` and delete `~/.cla
 ## Development
 
 Run the tests with `python -m unittest discover -s tests -t . -v`. They create audio files and make no sound. The design is in [docs/spec.md](docs/spec.md).
+
+To publish a version, raise `version` in `.claude-plugin/plugin.json` in a pull request and merge it. Users are told about it within a day of their next session. A GitHub release is optional and does not affect the notice.

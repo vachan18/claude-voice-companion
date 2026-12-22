@@ -30,10 +30,14 @@ class PluginTest(unittest.TestCase):
     def test_every_event_is_connected_in_the_background(self):
         self.assertEqual(set(hooks()), {
             "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure",
-            "PreToolUse"})
+            "PreToolUse", "SessionStart"})
         for event, entries in hooks().items():
             for entry in entries:
-                self.assertIs(entry["async"], True, event)
+                if event == "SessionStart":  # Only a normal hook can show text, so it must be quick.
+                    self.assertNotIn("async", entry)
+                    self.assertLessEqual(entry["timeout"], 5)
+                else:
+                    self.assertIs(entry["async"], True, event)
 
     def test_answered_questions_reach_the_plugin(self):
         data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
