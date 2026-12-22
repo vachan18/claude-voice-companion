@@ -1,0 +1,74 @@
+{
+  "description": "Speaks when Claude needs you, finishes, fails, or pushes code.",
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

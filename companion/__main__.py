@@ -1,0 +1,70 @@
+"""Claude Voice Companion. Commands: hook, test, voices."""
+import json
+import os
+import platform
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import config
+import events
+import speech
+
+
+def home_folder() -> Path:
+    return Path(os.environ.get("VOICE_COMPANION_HOME") or Path.home() / ".claude" / "voice-companion")
+
+
+def hook(raw: bytes, home: Path) -> None:
+    """Handle one event. Prints nothing and never fails, so it cannot disturb Claude Code."""
+    try:
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            config.log(home, "ignored a hook with unreadable input")
+            return
+        settings = config.load(home)
+        text = events.sentence(payload, settings, home, time.time())
+        if text:
+            worked = speech.speak(text, settings, home)
+            config.log(home, f"{payload['hook_event_name']}: {'spoken' if worked else 'not spoken'}")
+    except Exception as error:
+        config.log(home, f"internal error: {type(error).__name__}")
+
+
+def check(home: Path) -> int:
+    settings, problem = config.read(home)
+    print(f"Python:     {platform.python_version()} on {platform.system()}")
+    print(f"Settings:   {home / 'config.json'}: {problem or 'OK'}")
+    if not settings["enabled"]:
+        print("            Announcements are off (\"enabled\": false)")
+    print(f"Voice:      {settings['voice'] or 'system default'}")
+    print(f"GitHub CLI: {'found' if shutil.which('gh') else 'not found, so CI results are not announced'}")
+    name = f"{settings['name']}, " if settings["name"] else ""
+    worked = speech.speak(f"{name}voice companion is ready.", settings, home)
+    print(f"Speech:     {'OK' if worked else 'failed, see ' + str(home / 'companion.log')}")
+    return 0 if worked else 1
+
+
+def main(arguments: list) -> int:
+    home = home_folder().absolute()
+    # Windows looks for programs in the current folder first. Do not trust the project's folder.
+    os.chdir(Path(__file__).resolve().parent)
+    command = arguments[0] if arguments else ""
+    if command == "hook":
+        hook(sys.stdin.buffer.read(), home)
+        return 0
+    if command == "test":
+        return check(home)
+    if command == "voices":
+        print("\n".join(speech.voices()))
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

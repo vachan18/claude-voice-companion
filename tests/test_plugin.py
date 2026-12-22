@@ -1,0 +1,58 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests import ROOT
+
+
+def shell():
+    """The shell Claude Code uses for hooks: sh, or Git Bash on Windows (not the WSL bash)."""
+    if sys.platform != "win32":
+        return "/bin/sh"
+    git = Path(shutil.which("git"))
+    for parent in git.parents:
+        if (parent / "bin" / "bash.exe").exists():
+            return str(parent / "bin" / "bash.exe")
+    raise AssertionError("Git Bash was not found")
+
+
+def hooks():
+    data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    return {event: [hook for group in groups for hook in group["hooks"]] for event, groups in data.items()}
+
+
+class PluginTest(unittest.TestCase):
+    def test_every_event_is_connected_in_the_background(self):
+        self.assertEqual(set(hooks()), {
+            "Notification", "UserPromptSubmit", "Stop", "StopFailure", "PostToolUse", "PostToolUseFailure"})
+        for event, entries in hooks().items():
+            for entry in entries:
+                self.assertIs(entry["async"], True, event)
+
+    def test_marketplace_lists_the_plugin(self):
+        folder = ROOT / ".claude-plugin"
+        plugin = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
+        market = json.loads((folder / "marketplace.json").read_text(encoding="utf-8"))
+        self.assertEqual([entry["name"] for entry in market["plugins"]], [plugin["name"]])
+
+    def test_real_hook_command_works_from_a_folder_with_spaces(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "my plugins" / "voice companion"
+            home = Path(folder) / "my home"
+            shutil.copytree(ROOT / "companion", root / "companion")
+            command = hooks()["UserPromptSubmit"][0]["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(root))
+            result = subprocess.run(
+                [shell(), "-c", command], input=b'{"hook_event_name": "UserPromptSubmit", "session_id": "s"}',
+                capture_output=True, env={**os.environ, "VOICE_COMPANION_HOME": str(home)},
+            )
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+            self.assertEqual(len(list((home / "sessions").iterdir())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

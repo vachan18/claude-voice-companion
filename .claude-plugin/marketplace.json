@@ -1,0 +1,14 @@
+{
+  "name": "voice-companion",
+  "owner": {
+    "name": "Vachan U S"
+  },
+  "description": "Voice Companion for Claude Code.",
+  "plugins": [
+    {
+      "name": "voice-companion",
+      "source": "./",
+      "description": "Tells you aloud when Claude Code needs permission, finishes, stops on an error or pushes code, and whether CI passed. Works on macOS and Windows."
+    }
+  ]
+}

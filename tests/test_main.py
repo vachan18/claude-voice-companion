@@ -1,0 +1,97 @@
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests import ROOT
+import config
+
+spec = importlib.util.spec_from_file_location("companion_main", ROOT / "companion" / "__main__.py")
+main = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(main)
+
+SECRET = "hunter2marker"
+
+
+class MainTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.spoken = []
+        patch = mock.patch.object(main.speech, "speak", lambda text, *rest: self.spoken.append(text) or True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def hook(self, payload):
+        raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            main.hook(raw, self.home)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_speaks_the_sentence(self):
+        self.hook({"hook_event_name": "StopFailure", "cwd": "/x/api"})
+        self.assertEqual(self.spoken, ["Claude stopped with an error in api."])
+
+    def test_bad_input_is_silent(self):
+        for raw in (b"", b"{oops", b"[]", b"null", b"\xff\xfe", b'{"hook_event_name": ["x"]}'):
+            self.hook(raw)
+        self.assertEqual(self.spoken, [])
+
+    def test_real_process_exits_zero_and_prints_nothing_on_bad_input(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "companion"), "hook"], input=b"{oops", capture_output=True,
+            env={**os.environ, "VOICE_COMPANION_HOME": str(self.home)},
+        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+    def test_internal_error_is_logged_by_type_only(self):
+        with mock.patch.object(main.events, "sentence", side_effect=RuntimeError(SECRET)):
+            self.hook({"hook_event_name": "Stop"})
+        log = (self.home / "companion.log").read_text(encoding="utf-8")
+        self.assertIn("RuntimeError", log)
+        self.assertNotIn(SECRET, log)
+
+    def test_private_text_is_never_spoken_or_saved(self):
+        push = f"To r\n   1a2b3c4..5d6e7f8  main -> main\n{SECRET}"
+        for payload in (
+            {"hook_event_name": "UserPromptSubmit", "prompt": SECRET},
+            {"hook_event_name": "Stop", "last_assistant_message": SECRET},
+            {"hook_event_name": "StopFailure", "error": SECRET, "error_details": SECRET},
+            {"hook_event_name": "Notification", "notification_type": "permission_prompt", "message": SECRET},
+            {"hook_event_name": "PostToolUse", "tool_name": "Bash",
+             "tool_input": {"command": f"git push # {SECRET}"}, "tool_response": {"stdout": "", "stderr": push}},
+        ):
+            self.hook({"cwd": "/x/api", "session_id": SECRET, **payload})
+        self.assertGreaterEqual(len(self.spoken), 3)
+        self.assertNotIn(SECRET, " ".join(self.spoken))
+        for path in self.home.rglob("*"):
+            self.assertNotIn(SECRET, path.name)
+            if path.is_file():
+                self.assertNotIn(SECRET, path.read_text(encoding="utf-8"))
+
+    def test_test_command_reports_the_setup(self):
+        (self.home / "config.json").write_text("{oops", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main.check(self.home)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.spoken), 1)
+        for word in ("Python", "Settings", "could not be read", "Voice", "GitHub CLI", "Speech"):
+            self.assertIn(word, out.getvalue())
+
+    def test_test_command_fails_when_speech_fails(self):
+        with mock.patch.object(main.speech, "speak", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main.check(self.home), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

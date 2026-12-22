@@ -126,3 +126,6 @@ Done when: each live check has a result in the progress log. Mac checks stay "No
 |---|---|---|---|
 | Publishing to GitHub, which macOS CI needs | Open | Owner | |
 | Q-001 to Q-004 in the requirements | Suggested answers used, with the plan approval | Owner | 2026-12-22 |
+| Plugin is named `voice-companion`, not `claude-voice-companion` | `claude plugin validate` rejects names starting with `claude-` | Builder, required by the tool | 2026-12-22 |
+| Tests run with `-t .` added | Needed so the test folder can share its path setup | Builder | 2026-12-22 |
+| `Stop` restarts the turn timer | Other plugins' Stop hooks make Claude stop twice; this avoids a repeated message | Builder | 2026-12-22 |
