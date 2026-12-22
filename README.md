@@ -1,132 +1,121 @@
 # Voice Companion for Claude Code
 
-Working in another tab while Claude Code runs? This plugin tells you aloud when it needs you:
+A Claude Code plugin that tells you aloud when Claude needs you.
 
-- "Sam, permission needed in my-app."
-- "Sam, Claude has a question in my-app."
-- "Sam, Claude finished in my-app."
-- "Sam, Claude stopped with an error in my-app."
-- "Sam, code pushed from my-app."
-- "Sam, CI passed in my-app." or "Sam, CI failed in my-app."
+Claude often works for minutes at a time, so you switch to something else. Then it stops to ask for permission, and you only notice much later. With this plugin you hear it:
 
-It uses the voice built into macOS or Windows. There is no app window, account, paid service or extra Python package. This is an independent project, not made by Anthropic.
+> "Sam, permission needed in my-app."
 
-## Status
+It uses the voice already built into Windows or macOS. There is nothing to pay for, no account to create and no app window.
 
-Early version. The automated tests create real speech on Windows and macOS. The sound has been heard on Windows 11 only. Not checked yet: the sound on a real Mac, and permission alerts in the VS Code extension.
+## What it says
 
-## Install
+| When | You hear |
+|---|---|
+| Claude needs your permission | "Sam, permission needed in my-app." |
+| Claude asks you a question | "Sam, Claude has a question in my-app." |
+| Claude finishes a turn of 30 seconds or more | "Sam, Claude finished in my-app." |
+| Claude stops because of an error | "Sam, Claude stopped with an error in my-app." |
+| Claude pushes code, or the push fails | "Sam, code pushed from my-app." or "Sam, git push failed in my-app." |
+| GitHub Actions finishes after that push | "Sam, CI passed in my-app." or "Sam, CI failed in my-app." |
 
-Download or clone this repository first. You need Claude Code and Python 3.9 or newer. For CI results you also need the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+It only speaks. It does not listen, and you cannot talk to it.
 
-### Windows 10 and 11
+## Get started
 
-1. Install [Git for Windows](https://git-scm.com/download/win), which Claude Code uses to run the plugin's hooks.
-2. Check that `python --version` prints 3.9 or newer.
-3. In a terminal, open this folder and check the sound:
+**1. Check what you need**
 
-   ```powershell
-   python companion test
-   ```
+- Windows 10 or 11, or macOS
+- [Claude Code](https://code.claude.com/docs/en/overview)
+- [Python](https://www.python.org/downloads/) 3.9 or newer
+- On Windows, [Git for Windows](https://git-scm.com/download/win)
+- Only for CI results, the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`
 
-4. Start Claude Code with the plugin, using the path of this folder:
-
-   ```powershell
-   claude --plugin-dir "C:\path\to\claude-voice-companion"
-   ```
-
-### macOS
-
-1. Check that `python3 --version` prints 3.9 or newer.
-2. In a terminal, open this folder and check the sound:
-
-   ```sh
-   python3 companion test
-   ```
-
-3. Start Claude Code with the plugin, using the path of this folder:
-
-   ```sh
-   claude --plugin-dir "/path/to/claude-voice-companion"
-   ```
-
-### Keep it on for every session
-
-`--plugin-dir` loads the plugin for one session. To install it, including for VS Code, run these on either system and then start a new session:
+**2. Install the plugin.** Run these in a terminal:
 
 ```text
 claude plugin marketplace add vachan18/claude-voice-companion
 claude plugin install voice-companion@voice-companion
 ```
 
-## Settings
+**3. Check the sound.** You should hear "Voice companion is ready." On macOS, type `python3` instead of `python`.
 
-Create `config.json` in `~/.claude/voice-companion/` (on Windows, `C:\Users\<you>\.claude\voice-companion\`). Include only what you want to change. Changes apply to the next message.
+```text
+python "$HOME/.claude/plugins/marketplaces/voice-companion/companion" test
+```
+
+**4. Start a new Claude Code session.** The plugin now runs by itself in every session. Sessions that were already open do not have it.
+
+## Make it yours
+
+To be called by your name, create a file named `config.json` in the folder `.claude/voice-companion` inside your home folder:
 
 ```json
 {
   "name": "Sam",
-  "speed": "fast",
-  "min_turn_seconds": 60,
-  "announce": { "push": false }
+  "voice": "Zira"
 }
 ```
 
+Include only what you want to change. Changes apply from the next message.
+
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | `false` turns all speech off |
 | `name` | empty | What to call you |
-| `voice` | empty | A voice from the list below; empty means the voice chosen in the system's settings |
+| `voice` | empty | Which voice to use; empty means your system's default |
 | `speed` | `"normal"` | `"slow"`, `"normal"` or `"fast"` |
 | `min_turn_seconds` | `30` | Say "finished" only after turns this long; `0` means every turn |
-| `announce` | all `true` | Switches for `permission`, `finished`, `error`, `push`, `ci` and `update` |
+| `announce` | all on | Switch off single messages, for example `{ "push": false, "ci": false }`. The names are `permission`, `finished`, `error`, `push`, `ci` and `update` |
+| `enabled` | `true` | `false` turns all speech off |
 
-### Choose a voice
-
-List the voices, then listen to one (`python3` on macOS):
+To see the voices you have, and to listen to one:
 
 ```text
-python companion voices
-python companion test Zira
+python "$HOME/.claude/plugins/marketplaces/voice-companion/companion" voices
+python "$HOME/.claude/plugins/marketplaces/voice-companion/companion" test Zira
 ```
 
-Put the name you like in `"voice"`. More voices can be added in the system's speech settings: on Windows under **Time & language > Speech**, on macOS under **Accessibility > Spoken Content**. Windows' "natural" voices are made for Narrator and may not appear in the list.
+You can add more voices in your system's speech settings.
 
 ## Good to know
 
-- If work that Claude started in the background is still running, the finished message says so.
-- Only pushes that Claude makes are announced, not ones you make yourself in a terminal.
-- CI means GitHub Actions. If nothing starts within 2 minutes, it stays silent.
-- If Claude pushes with `git -C <folder> push`, that push can be missed.
-- Failed commands and tests are not announced, because Claude usually fixes them itself.
-- In a terminal, Claude Code reports a permission prompt after about 6 seconds without typing, so the voice comes a little later than the prompt.
-- Your prompts, commands, code and Claude's replies are never spoken or logged. The project's folder name is spoken, so mind who is listening.
+- **Privacy:** your prompts, code, commands and Claude's replies are never spoken or saved. The project's folder name is spoken, so mind who is listening.
+- **Permission messages** can come about 6 seconds after the prompt appears. Claude Code waits to see whether you are already there.
+- **Pushes** are announced only when Claude makes them, not when you push yourself. If Claude pushes a different project from the one it is working in, you hear that repository's name but no CI result.
+- **CI** means GitHub Actions. If nothing starts within 2 minutes, it stays silent.
 
 ## No sound?
 
-1. Run `python companion test` (`python3` on macOS). It checks Python, the settings, the voice and the GitHub CLI.
-2. Read `companion.log` in the settings folder. If it has no line for the event, the hook did not run: check that `/hooks` in Claude Code lists this plugin.
-3. Check that the system is not muted and that the right speaker is selected.
+1. Run the `test` command from step 3 above. It checks Python, your settings, the voice and the GitHub CLI.
+2. Check that your computer is not muted and that the right speaker is selected.
+3. In Claude Code, type `/hooks` and check that the plugin is listed. If not, start a new session.
+4. Look in `companion.log`, in the same folder as `config.json`. It lists what was spoken and what went wrong.
 
-## Updates
+## Update or remove
 
-When a newer version is published, the plugin tells you as a session starts: once aloud, and on screen until you update. To update, run these and start a new session:
+When a new version is out, the plugin tells you at the start of a session. To update, run these and start a new session:
 
 ```text
 claude plugin marketplace update voice-companion
 claude plugin update voice-companion@voice-companion
 ```
 
-To update automatically instead, run `/plugin` in Claude Code, open **Marketplaces**, select `voice-companion` and turn on auto-update.
+To find out, it reads this repository's version number from GitHub at most once a day. It sends nothing about you or your projects, and you can switch it off with `"announce": { "update": false }`.
 
-The check reads this repository's version number from GitHub at most once a day and sends nothing about you or your projects. To turn it off, set `"announce": { "update": false }`. Versions before 0.3.0 do not have this check.
+To remove the plugin, run `claude plugin uninstall voice-companion@voice-companion` and delete the `.claude/voice-companion` folder in your home folder.
 
-## Remove
+## Status
 
-Run `claude plugin uninstall voice-companion@voice-companion` and delete `~/.claude/voice-companion/`.
+This is an early version. It is used on Windows 11. On macOS the automated tests create real speech, but nobody has confirmed the sound on a real Mac yet. Permission messages in the VS Code extension are not confirmed yet either. If you try one of these, please [open an issue](https://github.com/vachan18/claude-voice-companion/issues) and say how it went.
 
-## Development
+## For developers
 
-Run the tests with `python -m unittest discover -s tests -t . -v`. They create audio files and make no sound. The design is in [docs/spec.md](docs/spec.md).
+Run the tests from this folder. They create audio files but make no sound:
 
-To publish a version, raise `version` in `.claude-plugin/plugin.json` in a pull request and merge it. Users are told about it within a day of their next session. A GitHub release is optional and does not affect the notice.
+```text
+python -m unittest discover -s tests -t . -v
+```
+
+To try your changes, start Claude Code with `claude --plugin-dir <path to this folder>`. [docs/spec.md](docs/spec.md) explains the design. To publish a version, raise `version` in `.claude-plugin/plugin.json` in a pull request and merge it.
+
+This is an independent project, not made by Anthropic. It is available under the [MIT license](LICENSE).

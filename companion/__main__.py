@@ -30,13 +30,13 @@ def hook(raw: bytes, home: Path) -> None:
             return
         settings = config.load(home)
         payload, now = events.located(payload), time.time()
-        text = events.sentence(payload, settings, home, now)
-        ref = events.pushed_ref(payload, now)
+        pushed = events.push(payload, now)  # Before speaking, which takes time in which a branch can move.
+        text = events.sentence(payload, settings, home, now, pushed)
         if text:
             worked = speech.speak(text, settings, home)
             config.log(home, f"{payload['hook_event_name']}: {'spoken' if worked else 'not spoken'}")
-        if ref and settings["enabled"] and settings["announce"]["ci"]:
-            ci.start(str(payload.get("cwd") or ""), ref, home)
+        if pushed and not pushed["failed"] and settings["enabled"] and settings["announce"]["ci"]:
+            ci.start(pushed, home)
     except Exception as error:
         config.log(home, f"internal error: {type(error).__name__}")
 
@@ -53,8 +53,7 @@ def update(home: Path) -> None:
 
 def say_update(version: str, home: Path) -> None:
     settings = config.load(home)
-    name = f"{settings['name']}, " if settings["name"] else ""
-    speech.speak(f"{name}Voice Companion version {version} is available.", settings, home)
+    speech.speak(events.address(f"Voice Companion version {version} is available.", settings), settings, home)
 
 
 def check(home: Path, voice: str = "") -> int:
@@ -65,9 +64,10 @@ def check(home: Path, voice: str = "") -> int:
     if not settings["enabled"]:
         print("            Announcements are off (\"enabled\": false)")
     print(f"Voice:      {settings['voice'] or 'system default'}")
-    print(f"GitHub CLI: {'found' if shutil.which('gh') else 'not found, so CI results are not announced'}")
-    name = f"{settings['name']}, " if settings["name"] else ""
-    worked = speech.speak(f"{name}voice companion is ready.", settings, home)
+    gh = shutil.which("gh")
+    state = "not found" if not gh else "OK" if ci.signed_in(gh) else "found, but signed out (run: gh auth login)"
+    print(f"GitHub CLI: {state}{'' if state == 'OK' else ', so CI results are not announced'}")
+    worked = speech.speak(events.address("voice companion is ready.", settings), settings, home)
     print(f"Speech:     {'OK' if worked else 'failed, see ' + str(home / 'companion.log')}")
     return 0 if worked else 1
 
@@ -91,8 +91,8 @@ def main(arguments: list) -> int:
     if command == "say-update" and len(arguments) == 2:  # Started by updates.py, not by people.
         say_update(arguments[1], home)
         return 0
-    if command == "watch" and len(arguments) == 3:  # Started by ci.py, not by people.
-        ci.watch(arguments[1], arguments[2], home)
+    if command == "watch" and len(arguments) >= 5:  # Started by ci.py, not by people.
+        ci.watch(*arguments[1:], home=home)
         return 0
     print(__doc__)
     return 2

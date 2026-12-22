@@ -44,6 +44,18 @@ class PluginTest(unittest.TestCase):
         for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
             self.assertIn("AskUserQuestion", data[event][0]["matcher"].split("|"), event)
 
+    def test_each_event_reaches_the_right_command(self):
+        data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        tools = "Bash|PowerShell|AskUserQuestion"
+        self.assertEqual({event: group.get("matcher") for event, (group,) in data.items()}, {
+            "Notification": "permission_prompt|elicitation_dialog", "UserPromptSubmit": None, "Stop": None,
+            "StopFailure": None, "PostToolUse": tools, "PostToolUseFailure": tools,
+            "PreToolUse": "AskUserQuestion", "SessionStart": "startup|resume"})
+        for event, entries in hooks().items():
+            end = "update" if event == "SessionStart" else "hook"
+            for part in entries[0]["command"].split(" || "):
+                self.assertEqual(part.split()[-1], end, event)
+
     def test_marketplace_lists_the_plugin(self):
         folder = ROOT / ".claude-plugin"
         plugin = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))

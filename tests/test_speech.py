@@ -16,9 +16,9 @@ HOLD = """
 import sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-import speech
+import config
 home = Path(sys.argv[2])
-with speech.turn(home, 30) as mine:
+with config.turn(home, 30) as mine:
     start = time.time()
     time.sleep(0.3)
     (home / ("held-" + sys.argv[3])).write_text(f"{mine} {start} {time.time()}")
@@ -115,8 +115,14 @@ class SpeechTest(unittest.TestCase):
         for earlier, later in zip(times, times[1:]):
             self.assertGreaterEqual(later[0], earlier[1])
 
+    def test_voice_program_that_hangs_or_is_missing(self):
+        for error in (subprocess.TimeoutExpired("voice", 30), FileNotFoundError()):
+            with mock.patch.object(speech.subprocess, "run", side_effect=error):
+                self.assertFalse(speech.speak("Hello.", self.settings, self.home, self.output))
+            self.assertIn(type(error).__name__, self.log())
+
     def test_message_that_waits_too_long_is_dropped(self):
-        with speech.turn(self.home, 1) as mine:
+        with config.turn(self.home, 1) as mine:
             self.assertTrue(mine)
             with mock.patch.object(speech, "MAX_WAIT", 0.3):
                 started = time.time()

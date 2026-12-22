@@ -41,10 +41,10 @@ class ResultTest(unittest.TestCase):
         self.assertIsNone(ci.result([] for _ in reads))
         self.assertLessEqual(next(reads) * ci.INTERVAL, 150)
 
-    def test_five_errors_in_a_row(self):
-        self.check("unknown", *[None] * 5)
+    def test_five_minutes_of_errors_in_a_row(self):
+        self.check("unknown", *[None] * 20)
         done = [run("success")]
-        self.check("passed", *[None] * 4, [run()], *[None] * 4, done, done)
+        self.check("passed", *[None] * 19, [run()], *[None] * 19, done, done)
 
     def test_time_limit(self):
         reads = itertools.count()
@@ -57,8 +57,6 @@ class WatchTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name) / "home"
-        self.repo = Path(folder.name) / "My App"
-        self.repo.mkdir()
         self.settings = copy.deepcopy(config.DEFAULTS)
         self.spoken = []
         for target, name, new in (
@@ -69,10 +67,8 @@ class WatchTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def git(self, *arguments):
-        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
-                              cwd=self.repo, capture_output=True, text=True, check=True)
-        return done.stdout.strip()
+    def watch(self):
+        ci.watch("/x/My App", "abc", "main", "github.com/o/r", home=self.home)
 
     def test_sentences(self):
         for result, text in (
@@ -80,62 +76,100 @@ class WatchTest(unittest.TestCase):
             ("cancelled", "CI was cancelled in My App."), ("unknown", "I could not get the CI result for My App."),
         ):
             with mock.patch.object(ci, "result", return_value=result):
-                ci.watch(str(self.repo), "abc", self.home)
+                self.watch()
             self.assertEqual(self.spoken.pop(), text)
         with mock.patch.object(ci, "result", return_value=None):
-            ci.watch(str(self.repo), "abc", self.home)
+            self.watch()
         self.assertEqual(self.spoken, [])
 
     def test_reads_gh_output_and_treats_failures_as_errors(self):
         def answer(code, out):
             return mock.patch.object(ci, "_run", return_value=subprocess.CompletedProcess([], code, out, b""))
         with answer(0, b'[{"status": "completed", "conclusion": "success"}]'):
-            self.assertEqual(ci.runs("gh", str(self.repo), "abc"), [run("success")])
+            self.assertEqual(ci.runs("gh", "abc", "main", "github.com/o/r"), [run("success")])
         with answer(1, b""):
-            self.assertIsNone(ci.runs("gh", str(self.repo), "abc"))
+            self.assertIsNone(ci.runs("gh", "abc", "main", "github.com/o/r"))
         with answer(0, b"oops"):
-            self.assertIsNone(ci.runs("gh", str(self.repo), "abc"))
+            self.assertIsNone(ci.runs("gh", "abc", "main", "github.com/o/r"))
         with mock.patch.object(ci, "_run", side_effect=subprocess.TimeoutExpired("gh", 20)):
-            self.assertIsNone(ci.runs("gh", str(self.repo), "abc"))
+            self.assertIsNone(ci.runs("gh", "abc", "main", "github.com/o/r"))
 
-    def test_one_watcher_for_each_commit(self):
-        with speech.turn(self.home, 0, "ci-abc.lock"), mock.patch.object(ci, "result") as result:
-            ci.watch(str(self.repo), "abc", self.home)
-        result.assert_not_called()
+    def test_one_watcher_for_each_push(self):
+        with mock.patch.object(ci, "result", side_effect=lambda checks: self.watch() or "passed") as result:
+            self.watch()
+        self.assertEqual(result.call_count, 1)
 
     def test_lock_file_is_removed(self):
         with mock.patch.object(ci, "result", return_value="passed"):
-            ci.watch(str(self.repo), "abc", self.home)
+            self.watch()
         self.assertEqual(list(self.home.glob("ci-*")), [])
 
-    def test_start_resolves_the_pushed_branch(self):
-        self.git("init", "-b", "main")
-        self.git("remote", "add", "origin", "https://github.com/o/r.git")
-        self.git("commit", "--allow-empty", "-m", "one")
-        first = self.git("rev-parse", "HEAD")
-        self.git("switch", "-c", "other")
-        self.git("commit", "--allow-empty", "-m", "two")
-        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(config, "background") as background:
-            ci.start(str(self.repo), "main", self.home)
-            background.assert_called_once_with(["watch", str(self.repo), first], self.home)
+    def test_start(self):
+        pushed = {"failed": False, "cwd": "/x/My App", "commit": "abc", "ref": "main", "url": "git@github.com:o/r.git"}
+        with mock.patch.object(ci.shutil, "which", return_value="gh") as which, \
+                mock.patch.object(ci, "signed_in", return_value=True) as signed_in, \
+                mock.patch.object(config, "background") as background:
+            ci.start(pushed, self.home)
+            background.assert_called_once_with(["watch", "/x/My App", "abc", "main", "github.com/o/r"], self.home)
             background.reset_mock()
-            ci.start(str(self.repo), "missing", self.home)
-            ci.start(str(self.repo), "--all", self.home)
+            ci.start({**pushed, "url": "https://gitlab.com/o/r.git"}, self.home)
+            ci.start({**pushed, "commit": ""}, self.home)
+            self.assertNotIn("signed out", (self.home / "companion.log").read_text(encoding="utf-8"))
+            signed_in.return_value = False
+            ci.start(pushed, self.home)
+            self.assertIn("signed out", (self.home / "companion.log").read_text(encoding="utf-8"))
+            signed_in.return_value, which.return_value = True, None
+            ci.start(pushed, self.home)
             background.assert_not_called()
 
-    def test_project_that_is_not_on_github_is_skipped(self):
-        self.git("init", "-b", "main")
-        self.git("remote", "add", "origin", "https://gitlab.com/o/r.git")
-        self.git("commit", "--allow-empty", "-m", "one")
-        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(config, "background") as background:
-            ci.start(str(self.repo), "main", self.home)
-        background.assert_not_called()
+    def test_github_addresses(self):
+        for url, expected in (
+            ("https://github.com/o/r.git", "github.com/o/r"), ("https://github.com/o/r", "github.com/o/r"),
+            ("https://user@github.com/o/my.app.git", "github.com/o/my.app"), ("git@github.com:o/r.git", "github.com/o/r"),
+            ("github.com:123/r.git", "github.com/123/r"), ("ssh://git@github.com/o/r.git", "github.com/o/r"),
+            ("ssh://git@ssh.github.com:443/o/r.git", "github.com/o/r"), ("git@github-work:o/r.git", "github.com/o/r"),
+            ("git@github.com-work:o/r.git", "github.com/o/r"), ("git@work.github.com:o/r.git", "github.com/o/r"),
+            ("https://github.company.com/o/r.git", "github.company.com/o/r"),
+            ("https://github.example.com/o/r.git", "github.example.com/o/r"),
+            ("https://gitlab.com/github/r.git", None), ("C:/github/o/r.git", None), ("../remote.git", None), ("", None),
+        ):
+            self.assertEqual(ci.repository(url), expected, url)
 
-    def test_without_gh_nothing_starts_and_it_is_logged(self):
-        with mock.patch.object(ci.shutil, "which", return_value=None), mock.patch.object(config, "background") as background:
-            ci.start(str(self.repo), "main", self.home)
-        background.assert_not_called()
-        self.assertIn("GitHub CLI", (self.home / "companion.log").read_text(encoding="utf-8"))
+    def test_watch_asks_every_15_seconds_and_works_without_the_project_folder(self):
+        waits, commands = [], []
+        answers = iter([b"[]", b'[{"status": "in_progress", "conclusion": ""}]'] +
+                       [b'[{"status": "completed", "conclusion": "success"}]'] * 2)
+
+        def answer(command, cwd):
+            self.assertTrue(Path(cwd).is_dir())
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, next(answers), b"")
+        with mock.patch.object(ci, "_run", answer), mock.patch.object(ci.time, "sleep", waits.append):
+            ci.watch("/deleted/My App", "abc", "main", "github.com/o/r", home=self.home)
+        self.assertEqual(self.spoken, ["CI passed in My App."])
+        self.assertEqual(waits, [15, 15, 15])
+        for part in ("--commit=abc", "--branch=main", "--repo=github.com/o/r"):
+            self.assertIn(part, commands[0])
+
+    def test_pull_request_runs_of_the_original_repository_count(self):
+        def answer(command, cwd):
+            if "--repo=github.com/o/gone" in command:
+                return subprocess.CompletedProcess(command, 1, b"", b"")
+            mine = "--repo=github.com/me/r" in command
+            self.assertEqual("--event=pull_request" in command, not mine)
+            out = b"[]" if mine else b'[{"status": "completed", "conclusion": "failure"}]'
+            return subprocess.CompletedProcess(command, 0, out, b"")
+        with mock.patch.object(ci, "_run", answer):
+            ci.watch("/x/My App", "abc", "main", "github.com/me/r", "github.com/o/gone", "github.com/o/r", home=self.home)
+        self.assertEqual(self.spoken, ["CI failed in My App."])
+
+    def test_switched_off_while_ci_runs(self):
+        self.home.mkdir()
+        for settings in ('{"enabled": false}', '{"announce": {"ci": false}}'):
+            (self.home / "config.json").write_text(settings, encoding="utf-8")
+            with mock.patch.object(ci, "result", return_value="passed"):
+                self.watch()
+        self.assertEqual(self.spoken, [])
 
 
 if __name__ == "__main__":

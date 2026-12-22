@@ -44,6 +44,11 @@ def notice(settings: dict, home: Path, now: float) -> Optional[str]:
     """The message to show, or None. Says a new version aloud once, in the background."""
     if not settings["enabled"] or not settings["announce"]["update"]:
         return None
+    with config.turn(home, 3, "update.lock") as mine:  # So that sessions starting together say it once.
+        return _notice(home, now) if mine else None
+
+
+def _notice(home: Path, now: float) -> Optional[str]:
     path = home / "update.json"
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
@@ -52,7 +57,6 @@ def notice(settings: dict, home: Path, now: float) -> Optional[str]:
         checked, latest, spoken = 0.0, None, None
 
     def save() -> None:
-        home.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"checked": checked, "latest": latest, "spoken": spoken}), encoding="utf-8")
 
     if not 0 <= now - checked <= DAY:

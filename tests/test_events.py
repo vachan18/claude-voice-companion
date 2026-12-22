@@ -2,6 +2,7 @@ import copy
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -36,7 +37,7 @@ class EventsTest(unittest.TestCase):
 
     def say(self, payload, now=1000.0):
         payload = {"cwd": "C:\\work\\My App", "session_id": "s1", **payload}
-        return events.sentence(payload, self.settings, self.home, now)
+        return events.sentence(payload, self.settings, self.home, now, events.push(payload, now))
 
     def turn(self, seconds, session="s1", start=1000.0):
         self.assertIsNone(self.say({"hook_event_name": "UserPromptSubmit", "session_id": session}, start))
@@ -120,13 +121,13 @@ class EventsTest(unittest.TestCase):
     def test_completed_pushes(self):
         for output, ref in ((UPDATED, "main"), (NEW, "feat/x"), (FORCED, "feat/x")):
             payload = tool("git add . && git -C sub push -u origin x 2>&1 | tail -n 3", output)
-            self.assertEqual(self.say(payload), "Sam, code pushed from My App.")
-            self.assertEqual(events.pushed_ref(payload, 1000.0), ref)
+            self.assertEqual(self.say(payload), "Sam, code pushed from r.")  # Not the session's project.
+            self.assertEqual(events.push(payload, 1000.0)["ref"], ref)
 
     def test_push_from_powershell_and_text_response(self):
         payload = tool("git push", name="PowerShell")
         payload["tool_response"] = UPDATED.replace("\n", "\r\n")
-        self.assertEqual(events.pushed_ref(payload, 1000.0), "main")
+        self.assertEqual(events.push(payload, 1000.0)["ref"], "main")
 
     def test_things_that_are_not_pushes(self):
         fetched = "From github.com:o/r\n   1a2b3c4..5d6e7f8  main -> origin/main\nEverything up-to-date\n"
@@ -141,13 +142,14 @@ class EventsTest(unittest.TestCase):
             tool("git push", UPDATED, name="Read"),
         ):
             self.assertIsNone(self.say(payload), payload)
-            self.assertIsNone(events.pushed_ref(payload, 1000.0), payload)
+            self.assertIsNone(events.push(payload, 1000.0), payload)
 
     def test_failed_pushes(self):
-        failed = "Sam, git push failed in My App."
+        failed = "Sam, git push failed in r."
         self.assertEqual(self.say(tool("git push", REJECTED, "PostToolUseFailure")), failed)
         self.assertEqual(self.say(tool("git push 2>&1 | tail -5", REJECTED)), failed)
-        self.assertIsNone(events.pushed_ref(tool("git push | cat", REJECTED), 1000.0))
+        hidden = "error: failed to push some refs\n"  # From a pre-push check, before any "To" line.
+        self.assertEqual(self.say(tool("git push", hidden, "PostToolUseFailure")), "Sam, git push failed in My App.")
         self.assertIsNone(self.say(tool("npm test", "1 failed", "PostToolUseFailure")))
 
     def test_project_and_name(self):
@@ -179,6 +181,23 @@ class EventsTest(unittest.TestCase):
     def test_odd_payloads_are_ignored(self):
         for payload in ({}, {"hook_event_name": "Other"}, {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": None}):
             self.assertIsNone(self.say(payload))
+
+
+    def test_git_options_before_push(self):
+        for options in ("", "-C ../x", '-C "my app"', '-c user.name="A B" -c x=y', "--no-pager", "--git-dir=x/.git"):
+            self.assertIsNotNone(events.push(tool(f"git {options} push", UPDATED), 1000.0), options)
+        for command in (r'& "C:\Program Files\Git\bin\git.exe" push', "git subtree push --prefix=dist origin gh-pages"):
+            self.assertIsNotNone(events.push(tool(command, UPDATED), 1000.0), command)
+        started = time.monotonic()
+        for odd in ("git" + " -c" * 5000, "git" + " --a" * 5000, "git" + ' -c "a"' * 5000, "git " + "-" * 5000):
+            self.assertIsNone(events.push(tool(odd, UPDATED), 1000.0))
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_translated_git_output(self):
+        new = "To github.com:o/r.git\n * [neuer Branch]      feat/x -> feat/x\n"
+        self.assertFalse(events.push(tool("git push", new), 1000.0)["failed"])
+        refused = "To github.com:o/r.git\n ! [zur\u00fcckgewiesen]        main -> main (fetch first)\n"
+        self.assertTrue(events.push(tool("git push", refused), 1000.0)["failed"])
 
 
 class LocatedTest(unittest.TestCase):
@@ -231,7 +250,8 @@ class QuietPushTest(unittest.TestCase):
 
     def ref(self, command="git push -q origin feat/x 2>&1 | tail -1", output="", event="PostToolUse", later=0, **extra):
         payload = tool(command, output, event, cwd=str(self.repo), **extra)
-        return events.pushed_ref(payload, PUSHED_AT + 1 + later)
+        found = events.push(payload, PUSHED_AT + 1 + later)
+        return found and not found["failed"] and found["ref"] or None
 
     def test_quiet_push_with_and_without_upstream(self):
         self.assertIsNone(self.ref())

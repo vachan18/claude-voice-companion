@@ -2,6 +2,8 @@ import copy
 import json
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -84,9 +86,29 @@ class UpdatesTest(unittest.TestCase):
         self.assertIsNone(self.notice())
         self.assertEqual(self.requests, 0)
 
+    def test_sessions_that_start_together_say_it_once(self):
+        together = threading.Barrier(2)
+
+        def fetch():
+            time.sleep(0.2)  # Long enough for the other session to arrive.
+            return self.latest
+
+        def session():
+            together.wait()
+            shown.append(self.notice())
+        shown = []
+        with mock.patch.object(updates, "_fetch", fetch):
+            sessions = [threading.Thread(target=session) for _ in range(2)]
+            for one in sessions:
+                one.start()
+            for one in sessions:
+                one.join()
+        self.assertEqual([bool(text) for text in shown], [True, True])
+        self.assertEqual(self.spoken, [["say-update", "0.3.0"]])
+
     def test_damaged_saved_state_is_ignored(self):
         self.home.mkdir()
-        for saved in ("{oops", "[]", '{"checked": "x", "latest": 5}', '{"checked": 9e99}'):
+        for saved in ("{oops", "[]", '{"checked": "x", "latest": 5}', '{"checked": 9e99, "latest": null, "spoken": null}'):
             (self.home / "update.json").write_text(saved, encoding="utf-8")
             self.assertTrue(self.notice(), saved)
 

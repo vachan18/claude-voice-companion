@@ -1,6 +1,9 @@
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import ROOT  # noqa: F401
 import config
@@ -38,6 +41,10 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.load(self.home), config.DEFAULTS)
         self.assertIn("config.json", (self.home / "companion.log").read_text(encoding="utf-8"))
 
+    def test_typing_mistake_does_not_turn_speech_back_on(self):
+        self.write('{"enabled" : false, "name": "Sam",}')
+        self.assertFalse(config.load(self.home)["enabled"])
+
     def test_wrong_types_use_the_default_and_are_reported(self):
         self.write('{"enabled": "no", "speed": "warp", "min_turn_seconds": true, "announce": {"ci": 1}}')
         settings, problem = config.read(self.home)
@@ -51,6 +58,35 @@ class ConfigTest(unittest.TestCase):
         lines = (self.home / "companion.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 200)
         self.assertTrue(lines[-1].endswith("line 204"))
+
+    def test_log_keeps_every_line_from_several_processes(self):
+        code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import config\n"
+                "for number in range(20): config.log(Path(sys.argv[2]), 'x')")
+        running = [subprocess.Popen([sys.executable, "-c", code, str(ROOT / "companion"), str(self.home)]) for _ in range(4)]
+        for process in running:
+            self.assertEqual(process.wait(60), 0)
+        self.assertEqual(len((self.home / "companion.log").read_text(encoding="utf-8").splitlines()), 80)
+
+    def test_log_survives_damage(self):
+        self.home.mkdir()
+        (self.home / "companion.log").write_bytes(b"old \xff\n")
+        config.log(self.home, "new")
+        self.assertIn("new", (self.home / "companion.log").read_text(encoding="utf-8"))
+
+
+class BackgroundTest(unittest.TestCase):
+    def test_starts_this_program_in_the_settings_folder(self):
+        with mock.patch.object(config.subprocess, "Popen") as start:
+            config.background(["watch", "x"], ROOT)
+        self.assertEqual(start.call_args[0][0], [sys.executable, str(ROOT / "companion"), "watch", "x"])
+        self.assertEqual(start.call_args[1]["cwd"], str(ROOT))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows process groups")
+    def test_starts_even_if_leaving_the_process_group_is_refused(self):
+        with mock.patch.object(config.subprocess, "Popen", side_effect=[OSError, None]) as start:
+            config.background(["watch"], ROOT)
+        first, second = (call[1]["creationflags"] for call in start.call_args_list)
+        self.assertEqual(first ^ second, subprocess.CREATE_BREAKAWAY_FROM_JOB)
 
 
 if __name__ == "__main__":
