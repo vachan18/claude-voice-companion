@@ -52,6 +52,21 @@ class ConfigTest(unittest.TestCase):
         for key in ("enabled", "speed", "min_turn_seconds", "ci"):
             self.assertIn(key, problem)
 
+    def test_mute_ends_by_itself_or_early(self):
+        self.assertIsNone(config.muted_until(self.home, 1000.0))
+        config.mute(self.home, 1600.0)
+        self.assertEqual(config.muted_until(self.home, 1000.0), 1600.0)
+        self.assertIsNone(config.muted_until(self.home, 1600.0))
+        config.mute(self.home, None)
+        self.assertIsNone(config.muted_until(self.home, 1000.0))
+        config.mute(self.home, None)  # Already on.
+
+    def test_damaged_mute_does_not_silence_forever(self):
+        self.home.mkdir(parents=True, exist_ok=True)
+        for text in ("", "soon", "nan", "inf", str(1000.0 + 2 * 86400)):  # The last: a clock moved back.
+            (self.home / "muted-until").write_text(text, encoding="utf-8")
+            self.assertIsNone(config.muted_until(self.home, 1000.0), text)
+
     def test_log_is_trimmed(self):
         for number in range(205):
             config.log(self.home, f"line {number}")

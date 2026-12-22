@@ -2,6 +2,7 @@ import copy
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -120,6 +121,26 @@ class SpeechTest(unittest.TestCase):
             with mock.patch.object(speech.subprocess, "run", side_effect=error):
                 self.assertFalse(speech.speak("Hello.", self.settings, self.home, self.output))
             self.assertIn(type(error).__name__, self.log())
+
+    def test_muted_messages_are_dropped_except_the_test_message(self):
+        config.mute(self.home, time.time() + 600)
+        with mock.patch.object(speech.subprocess, "run", side_effect=AssertionError("spoke while muted")):
+            self.assertFalse(speech.speak("Hello.", self.settings, self.home))
+        self.assertIn("muted", self.log())
+        self.assertTrue(speech.speak("Hello.", self.settings, self.home, self.output, even_if_muted=True))
+        self.assertTrue(self.output.exists())
+
+    def test_mute_also_silences_a_message_that_is_already_waiting(self):
+        waiting = []
+        with config.turn(self.home, 1):
+            thread = threading.Thread(
+                target=lambda: waiting.append(speech.speak("Late.", self.settings, self.home, self.output)))
+            thread.start()
+            time.sleep(0.3)
+            config.mute(self.home, time.time() + 600)
+        thread.join(30)
+        self.assertEqual(waiting, [False])
+        self.assertFalse(self.output.exists())
 
     def test_message_that_waits_too_long_is_dropped(self):
         with config.turn(self.home, 1) as mine:

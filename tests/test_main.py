@@ -6,11 +6,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from tests import ROOT
+import config
 
 spec = importlib.util.spec_from_file_location("companion_main", ROOT / "companion" / "__main__.py")
 main = importlib.util.module_from_spec(spec)
@@ -25,7 +27,7 @@ class MainTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.spoken = []
-        patch = mock.patch.object(main.speech, "speak", lambda text, *rest: self.spoken.append(text) or True)
+        patch = mock.patch.object(main.speech, "speak", lambda text, *rest, **options: self.spoken.append(text) or True)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -159,6 +161,42 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(main.main(arguments), 0)
         folder = str(ROOT / "companion")
         self.assertEqual(seen, [(folder, ("/x", "abc", "main", "github.com/o/r", self.home)), (folder, (self.home,))])
+
+    def mute(self, *arguments):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        with mock.patch.dict(os.environ, {"VOICE_COMPANION_HOME": str(self.home)}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = main.main(["mute", *arguments])
+        left = config.muted_until(self.home, time.time())
+        return code, left and round((left - time.time()) / 60), out.getvalue()
+
+    def test_mute_command(self):
+        for arguments, minutes in (((), 60), (("15",), 15), (("1440",), 1440)):
+            code, left, text = self.mute(*arguments)
+            self.assertEqual((code, left), (0, minutes))
+            self.assertIn("Muted until", text)
+        for wrong in ("0", "-5", "1441", "soon", "1.5", "\u00b2"):
+            self.assertEqual(self.mute(wrong)[:2], (2, 1440), wrong)  # Keeps what was set before.
+        self.assertEqual(self.mute("5", "6")[0], 2)
+        code, left, text = self.mute("off")
+        self.assertEqual((code, left), (0, None))
+        self.assertIn("on again", text)
+
+    def test_test_command_speaks_while_muted_and_says_so(self):
+        config.mute(self.home, time.time() + 600)
+        with mock.patch.object(main.speech, "speak", return_value=True) as speak, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main.check(self.home), 0)
+        self.assertIs(speak.call_args[1]["even_if_muted"], True)
+        self.assertIn("Muted until", out.getvalue())
+
+    def test_ci_is_followed_after_a_push_while_muted(self):
+        config.mute(self.home, time.time() + 600)
+        with mock.patch.object(main.ci, "start") as start:
+            self.hook({"hook_event_name": "PostToolUse", "cwd": "/x/api", "tool_name": "Bash",
+                       "tool_input": {"command": "git push"}, "tool_response": "   1a2b3c4..5d6e7f8  main -> main"})
+        self.assertEqual(start.call_count, 1)
 
     def test_test_command_can_try_a_voice(self):
         with mock.patch.object(main.speech, "speak", return_value=True) as speak, \
