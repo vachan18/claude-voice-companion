@@ -56,6 +56,40 @@ class SpeechTest(unittest.TestCase):
         self.assertGreater(sizes["slow"], sizes["fast"])
         self.assertEqual(self.log(), "")
 
+    def test_every_listed_voice_can_speak(self):
+        # macOS has dozens of voices, so a few are enough there.
+        for voice in speech.voices()[:8]:
+            self.settings["voice"] = voice
+            self.output.unlink(missing_ok=True)
+            self.assertTrue(speech.speak("Hello.", self.settings, self.home, self.output), voice)
+            self.assertGreater(self.output.stat().st_size, 1024, voice)
+        self.assertEqual(self.log(), "")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows voices")
+    def test_windows_voice_names_can_be_short_or_old(self):
+        listed = speech.voices()
+        self.assertEqual(len(listed), len(set(listed)))
+        self.assertIn("Microsoft Zira", listed)
+        audio = {}
+        for name in ("Zira", "zira", "Microsoft Zira", "Microsoft Zira Desktop", "David"):
+            self.settings["voice"] = name
+            self.assertTrue(speech.speak("Hello.", self.settings, self.home, self.output))
+            audio[name] = self.output.read_bytes()
+        david = audio.pop("David")
+        self.assertEqual(len(set(audio.values())), 1)
+        self.assertNotIn(david, audio.values())
+        self.assertEqual(self.log(), "")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows voices")
+    def test_older_windows_speech_is_used_if_the_newer_one_fails(self):
+        broken = speech.WINDOWS_SPEAK.replace("Windows.Media.SpeechSynthesis", "Windows.Media.Missing")
+        self.assertNotEqual(broken, speech.WINDOWS_SPEAK)
+        self.settings["voice"] = "Microsoft Zira"
+        with mock.patch.object(speech, "WINDOWS_SPEAK", broken):
+            self.assertTrue(speech.speak("Hello.", self.settings, self.home, self.output))
+        self.assertGreater(self.output.stat().st_size, 1024)
+        self.assertEqual(self.log(), "")
+
     def test_unknown_voice_falls_back_and_is_logged(self):
         self.settings["voice"] = "No Such Voice"
         self.assertTrue(speech.speak("Hello.", self.settings, self.home, self.output))

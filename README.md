@@ -3,6 +3,7 @@
 Working in another tab while Claude Code runs? This plugin tells you aloud when it needs you:
 
 - "Sam, permission needed in my-app."
+- "Sam, Claude has a question in my-app."
 - "Sam, Claude finished in my-app."
 - "Sam, Claude stopped with an error in my-app."
 - "Sam, code pushed from my-app."
@@ -75,13 +76,25 @@ Create `config.json` in `~/.claude/voice-companion/` (on Windows, `C:\Users\<you
 |---|---|---|
 | `enabled` | `true` | `false` turns all speech off |
 | `name` | empty | What to call you |
-| `voice` | empty | A voice listed by `python companion voices`; empty means the system's voice |
+| `voice` | empty | A voice from the list below; empty means the voice chosen in the system's settings |
 | `speed` | `"normal"` | `"slow"`, `"normal"` or `"fast"` |
 | `min_turn_seconds` | `30` | Say "finished" only after turns this long; `0` means every turn |
 | `announce` | all `true` | Switches for `permission`, `finished`, `error`, `push` and `ci` |
 
+### Choose a voice
+
+List the voices, then listen to one (`python3` on macOS):
+
+```text
+python companion voices
+python companion test Zira
+```
+
+Put the name you like in `"voice"`. More voices can be added in the system's speech settings: on Windows under **Time & language > Speech**, on macOS under **Accessibility > Spoken Content**. Windows' "natural" voices for Narrator are not available to other programs, so they are not listed.
+
 ## Good to know
 
+- If work that Claude started in the background is still running, the finished message says so.
 - Only pushes that Claude makes are announced, not ones you make yourself in a terminal.
 - CI means GitHub Actions. If nothing starts within 2 minutes, it stays silent.
 - If Claude pushes with `git -C <folder> push`, that push can be missed.

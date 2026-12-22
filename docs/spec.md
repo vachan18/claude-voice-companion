@@ -42,6 +42,10 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-009 | A detached watcher runs `gh run list --commit <sha>` every 15 seconds | Covers all workflows for that commit and survives the hook ending | `gh run watch`: follows one run only |
 | DES-010 | Settings, state and log in `~/.claude/voice-companion/` | Same path form on both systems; survives plugin updates | Plugin options: not a shared JSON file as required |
 | DES-011 | Announce errors from `StopFailure` only, plus failed pushes | The turn has really stopped and needs the user | `PostToolUseFailure` for every tool: constant alerts for problems Claude fixes itself |
+| DES-013 | On Windows, use `Windows.Media.SpeechSynthesis`, and `System.Speech` if it fails or lacks the chosen voice | Five voices instead of two on the owner's PC, and it follows the voice chosen in Windows Settings | `System.Speech` only: David and Zira |
+| DES-014 | Accept voice names without "Microsoft" or "Desktop"; `companion test <voice>` plays one | Easier to choose by listening | Exact names only |
+| DES-015 | Announce `AskUserQuestion` from `PreToolUse`; skip a `permission_prompt` in that session for the next 20 seconds | These questions have no notification type, and VS Code may send a permission notification for the same dialog | Waiting for a notification: may never come |
+| DES-016 | Say that background work is still running when `Stop` lists any | The turn is over but the work is not | Silence: a development server would hide every finished turn |
 | DES-012 | One `test` command speaks and reports the setup | A silent plugin is otherwise hard to diagnose | Reporting problems from hooks: they must print nothing |
 
 ## 3. Hook events and sentences
@@ -52,8 +56,10 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 |---|---|---|
 | `Notification` | `permission_prompt` | "{name}, permission needed in {project}." |
 | `Notification` | `elicitation_dialog` | "{name}, Claude has a question in {project}." |
+| `PreToolUse` (AskUserQuestion) | always | "{name}, Claude has a question in {project}." |
 | `UserPromptSubmit` | always | Nothing. Saves the start time |
 | `Stop` | turn was long enough | "{name}, Claude finished in {project}." |
+| `Stop` | long enough, with background tasks | "{name}, Claude finished in {project}, but background work is still running." |
 | `StopFailure` | always; rate limit has its own wording | "{name}, Claude stopped with an error in {project}." / "{name}, Claude hit a rate limit in {project}." |
 | `PostToolUse` (Bash, PowerShell) | git output shows a completed push | "{name}, code pushed from {project}." Then starts the watcher |
 | `PostToolUse` and `PostToolUseFailure` | git output shows a rejected or failed push | "{name}, git push failed in {project}." |
@@ -79,11 +85,11 @@ CI: "{name}, CI passed in {project}." / "CI failed" / "CI was cancelled".
 }
 ```
 
-| `speed` | macOS `say -r` | Windows `Rate` |
-|---|---|---|
-| `slow` | 140 | -3 |
-| `normal` | 180 | 0 |
-| `fast` | 230 | 3 |
+| `speed` | macOS `say -r` | Windows, newer system | Windows, older system |
+|---|---|---|---|
+| `slow` | 140 | 0.8 | -3 |
+| `normal` | 180 | 1.0 | 0 |
+| `fast` | 230 | 1.3 | 3 |
 
 An empty `voice` uses the system default. An unknown voice falls back to the default and is logged. Invalid JSON uses all defaults and is logged; `test` shows the problem.
 
@@ -142,6 +148,10 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 | NFR-003 | DES-010 | AC-013: a marker word in the prompt, command and reply is never spoken or logged | TEST-013: `test_main` |
 | NFR-004 | DES-006 | AC-014: standard library only; no process remains when idle | TEST-014: Review, live |
 | NFR-005 | DES-002 | AC-015: the real hook command works from a folder with spaces | TEST-015: `test_plugin` on both CI systems |
+| REQ-001 | DES-015 | AC-016: a question is announced once, without its text | TEST-016: `test_events` |
+| REQ-002 | DES-016 | AC-017: background work is mentioned only when some is running | TEST-017: `test_events` |
+| REQ-008 | DES-013 | AC-018: every listed voice can speak; an unknown one falls back | TEST-018: `test_speech` on both CI systems |
+| REQ-008 | DES-013 | AC-019: if the newer Windows system fails, the older one speaks | TEST-019: `test_speech` |
 
 ## 9. Rollout
 
