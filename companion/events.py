@@ -10,13 +10,19 @@ from typing import Optional
 import config
 
 SHELL_TOOLS = ("Bash", "PowerShell")
-PUSH_COMMAND = re.compile(r"\bgit\b[^|;&\n]*\bpush\b([^|;&\n]*)")
-DRY_RUN = re.compile(r"\s(--dry-run|-n)\b")
-# The lines git prints for a new, updated or force-updated branch or tag.
-PUSHED = re.compile(
-    r"^\s*(?:[0-9a-f]+\.\.[0-9a-f]+|\+\s*[0-9a-f]+\.\.\.[0-9a-f]+|\*\s+\[new [^\]]+\])\s+(\S+)\s+->\s+\S+"
+# Only the push command itself, not `git stash push` or a commit message about a push.
+PUSH_COMMAND = re.compile(
+    r"""\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s"'])+|\s+-(?![cC]\s)[\w-]+(?:=\S+)?)*\s+(?:subtree\s+)?push\b([^|;&\n]*)"""
 )
-FAILED = re.compile(r"^\s*!\s+\[(?:remote )?rejected\]|^error: failed to push some refs", re.M)
+DRY_RUN = re.compile(r"\s(--dry-run|-n)\b")
+DELETING = re.compile(r"\s(--delete|-d)\b")
+# The lines git prints for a branch or tag: updated, force-updated or new; refused.
+# Git can translate the words in the brackets, so only the signs count.
+PUSHED = re.compile(r"^\s*(?:\+?\s*[0-9a-f]+\.{2,3}([0-9a-f]+)|\*\s+\[[^\]]+\])\s+(\S+)\s+->\s+(\S+)")
+REFUSED = re.compile(r"^\s*!\s+\[")
+# The two places where git prints the address. Other programs also print lines that start with "To ".
+TARGET = re.compile(r"^To ([^\s:/\\]*[:/\\]\S+)\s*$")
+NOT_PUSHED = re.compile(r"^error: failed to push some refs(?: to '([^']+)')?")
 LEADING_CD = re.compile(r"""\s*cd\s+("[^"$`]+"|'[^']+'|(?:\\ |[^\s"'$`;&|])+)\s*(?:&&|;|\n)""")
 DAY = 86400
 SAME_DIALOG = 20  # Seconds in which a permission notification can belong to a question.
@@ -35,8 +41,8 @@ def _push_output(payload: dict) -> Optional[str]:
     tool_input = payload.get("tool_input")
     if payload.get("tool_name") not in SHELL_TOOLS or not isinstance(tool_input, dict):
         return None
-    match = PUSH_COMMAND.search(str(tool_input.get("command") or ""))
-    if not match or DRY_RUN.search(match.group(1)):
+    pushes = PUSH_COMMAND.finditer(str(tool_input.get("command") or ""))
+    if all(DRY_RUN.search(match.group(1)) for match in pushes):  # Also when there are none.
         return None
     response = payload.get("tool_response")
     if isinstance(response, dict):
@@ -57,45 +63,94 @@ def located(payload: dict) -> dict:
     return {**payload, "cwd": folder} if os.path.isdir(folder) else payload
 
 
-def _recorded_push(payload: dict, now: float) -> Optional[str]:
-    """The current branch, if git recorded a push of it while the command ran.
+def _git(cwd: str, *arguments: str) -> str:
+    """What git printed, or nothing if it failed."""
+    git = shutil.which("git")
+    try:
+        answer = config.run([git, *arguments], cwd) if git and cwd else None
+        return answer.stdout.decode("utf-8").strip() if answer and answer.returncode == 0 else ""
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return ""
+
+
+def _repository(url: str) -> list:
+    """The owner and name at the end of a repository's address."""
+    parts = [part for part in re.split(r"[\\/:]+", url.lower()) if part][-2:]
+    return parts[:-1] + [re.sub(r"\.git$", "", part) for part in parts[-1:]]
+
+
+def remotes_of(cwd: str) -> dict:
+    """The names and push addresses of the project's remotes."""
+    lines = [line.split("\t") for line in _git(cwd, "remote", "-v").splitlines() if line.endswith(" (push)")]
+    return {name: address[:-len(" (push)")] for name, address in lines}
+
+
+def _recorded_push(payload: dict, cwd: str, now: float) -> Optional[dict]:
+    """The push of the current branch that git recorded while the command ran, if any.
 
     This finds `git push -q`, which prints nothing, and pushes whose output was filtered.
     """
-    git, cwd = shutil.which("git"), str(payload.get("cwd") or "")
     duration = payload.get("duration_ms")
     since = now - (duration / 1000 + 5 if isinstance(duration, (int, float)) else 120)
-    try:
-        if not git or not cwd:
-            return None
-        branch = config.run([git, "symbolic-ref", "--short", "HEAD"], cwd).stdout.decode("utf-8").strip()
-        if not branch:
-            return None
-        copies = config.run([git, "for-each-ref", "--format=%(refname)", "refs/remotes/*/" + branch], cwd)
-        for ref in copies.stdout.decode("utf-8").split():
-            entry = config.run([git, "reflog", "show", "-1", "--date=unix", "--format=%gd %gs", ref], cwd)
-            found = re.search(r"@\{(\d+)\} update by push", entry.stdout.decode("utf-8"))
-            if found and int(found.group(1)) >= since:
-                return branch
-    except (OSError, UnicodeError, subprocess.SubprocessError):
-        pass
+    branch = _git(cwd, "symbolic-ref", "--short", "HEAD")
+    for name, url in (remotes_of(cwd) if branch else {}).items():
+        # The project's own git settings must not make this check signatures, which starts a program.
+        entry = _git(cwd, "reflog", "show", "-1", "--no-show-signature", "--date=unix", "--format=%H %gd %gs",
+                     f"refs/remotes/{name}/{branch}", "--")
+        found = re.match(r"(\w+) .*@\{(\d+)\} update by push", entry)
+        if found and int(found.group(2)) >= since:
+            return {"failed": False, "cwd": cwd, "commit": found.group(1), "ref": branch, "url": url}
     return None
 
 
-def pushed_ref(payload: dict, now: float) -> Optional[str]:
-    """The local branch or tag that a completed push sent, or None."""
+def _shown_push(cwd: str, commit: str, source: str, ref: str, url: str) -> dict:
+    """A push that git printed. It belongs to another project if this one does not know it."""
+    remotes = [(name, known) for name, known in remotes_of(cwd).items() if not url or _repository(known) == _repository(url)]
+    places = [(f"refs/remotes/{name}/{ref}", known) for name, known in remotes]
+    first = remotes[0][1] if remotes else ""
+    if remotes:  # A tag, or a branch without a remote copy, as in a shallow clone.
+        places += [(f"refs/tags/{ref}", first), ("HEAD" if source == "HEAD" else f"refs/heads/{source}", first)]
+    if commit:
+        places.append((commit, first))
+    for place, known in places:
+        # A tag can have an ID of its own, which is the one that git prints.
+        printed, _, full = _git(cwd, "rev-parse", place, place + "^{commit}").partition("\n")
+        if full and printed.startswith(commit):
+            return {"failed": False, "cwd": cwd, "commit": full.strip(), "ref": ref, "url": url or known}
+    return {"failed": False, "cwd": "".join(_repository(url)[-1:]), "commit": "", "ref": ref, "url": url}
+
+
+def push(payload: dict, now: float) -> Optional[dict]:
+    """The push that this command made, or None.
+
+    `failed` tells how it ended and `cwd` names the project. A completed push also has the
+    `commit`, the `ref` it went to and the `url` of the repository; `commit` is empty if it is not known.
+    """
     output = _push_output(payload)
-    if output is None or FAILED.search(output):
+    if output is None:
         return None
-    fetching = False
+    cwd = str(payload.get("cwd") or "")
+    pushed, failed, fetching, url = None, False, False, ""
     for line in output.splitlines():
         # A fetch prints the same kind of lines, but under "From" instead of "To".
-        if line.startswith(("From ", "To ")):
-            fetching = line.startswith("From ")
-        match = PUSHED.match(line)
-        if match and not fetching:
-            return match.group(1)
-    return None if "Everything up-to-date" in output else _recorded_push(payload, now)
+        target = TARGET.match(line)
+        if target or line.startswith("From "):
+            fetching, url = not target, target.group(1) if target else ""
+        match, refused = None if fetching else PUSHED.match(line), NOT_PUSHED.match(line)
+        if match:
+            pushed, failed = pushed or (match.group(1) or "", match.group(2), match.group(3), url), False
+        elif refused or (not fetching and REFUSED.match(line)):
+            failed = True  # Unless a later attempt succeeds.
+            url = refused and refused.group(1) or url
+    if failed:
+        here = not url or _repository(url) in map(_repository, remotes_of(cwd).values())
+        return {"failed": True, "cwd": cwd if here else "".join(_repository(url)[-1:])}
+    if pushed:
+        return _shown_push(cwd, *pushed)
+    commands = PUSH_COMMAND.finditer(str(payload["tool_input"]["command"]))
+    if "Everything up-to-date" in output or all(DELETING.search(match.group(1)) for match in commands):
+        return None
+    return _recorded_push(payload, cwd, now)
 
 
 def _session_file(payload: dict, home: Path) -> Path:
@@ -141,7 +196,7 @@ def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
     return seconds
 
 
-def _message(payload: dict, settings: dict, home: Path, now: float):
+def _message(payload: dict, settings: dict, home: Path, now: float, pushed: Optional[dict]):
     """Return the announcement's switch, its words and any special ending, or None."""
     event = payload.get("hook_event_name")
     asking = payload.get("tool_name") == "AskUserQuestion"
@@ -171,22 +226,24 @@ def _message(payload: dict, settings: dict, home: Path, now: float):
         if payload.get("error") == "rate_limit":
             return "error", "Claude hit a rate limit in"
         return "error", "Claude stopped with an error in"
-    elif event in ("PostToolUse", "PostToolUseFailure"):
-        if pushed_ref(payload, now):
-            return "push", "code pushed from"
-        if FAILED.search(_push_output(payload) or ""):
-            return "push", "git push failed in"
+    elif pushed:
+        return "push", "git push failed in" if pushed["failed"] else "code pushed from"
     return None
 
 
-def phrase(words: str, payload: dict, settings: dict, ending: str = ".") -> str:
+def address(words: str, settings: dict) -> str:
+    """The words after the user's name, or with a capital letter if there is no name."""
     name = " ".join(settings["name"].replace("[", " ").replace("]", " ").split())
-    text = f"{name}, {words}" if name else words[0].upper() + words[1:]
-    return f"{text} {_project(payload)}{ending}"
+    return f"{name}, {words}" if name else words[0].upper() + words[1:]
 
 
-def sentence(payload: dict, settings: dict, home: Path, now: float) -> Optional[str]:
-    message = _message(payload, settings, home, now)
+def phrase(words: str, payload: dict, settings: dict, ending: str = ".") -> str:
+    return f"{address(words, settings)} {_project(payload)}{ending}"
+
+
+def sentence(payload: dict, settings: dict, home: Path, now: float, pushed: Optional[dict] = None) -> Optional[str]:
+    """The announcement for an event, or None. `pushed` is the result of push()."""
+    message = _message(payload, settings, home, now, pushed)
     if not message or not settings["enabled"] or not settings["announce"][message[0]]:
         return None
-    return phrase(message[1], payload, settings, *message[2:])
+    return phrase(message[1], pushed or payload, settings, *message[2:])

@@ -1,6 +1,8 @@
 """Follow GitHub Actions for a pushed commit in a background process, and say the result."""
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -14,7 +16,8 @@ import speech
 INTERVAL = 15  # Seconds between checks.
 MAX_EMPTY = 9  # Checks before deciding that the project has no Actions: 2 minutes.
 MAX_CHECKS = 240  # One hour.
-MAX_ERRORS = 5
+MAX_ERRORS = 20  # In a row: 5 minutes, enough for a short loss of the network.
+HERE = str(Path(__file__).resolve().parent)  # Always exists, unlike the folder that was pushed from.
 FAILURES = ("failure", "timed_out", "startup_failure", "action_required")
 WORDS = {
     "passed": "CI passed in",
@@ -27,36 +30,57 @@ WORDS = {
 _run = config.run
 
 
-def _signed_in(gh: str, cwd: str) -> bool:
-    return _run([gh, "auth", "token"], cwd).returncode == 0
+def signed_in(gh: str, host: str = "github.com") -> bool:
+    return _run([gh, "auth", "token", "--hostname", host], HERE).returncode == 0
 
 
-def start(cwd: str, ref: str, home: Path) -> None:
-    gh, git = shutil.which("gh"), shutil.which("git")
-    if not gh or not git or not _signed_in(gh, cwd):
+def repository(url: str) -> Optional[str]:
+    """The HOST/OWNER/NAME of a GitHub address, or None if it is somewhere else."""
+    match = re.match(r"(?:[\w+]+://)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/]+([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    if not match or "github" not in match.group(1).lower():
+        return None
+    host = match.group(1).lower()
+    # Another name for GitHub in the user's SSH settings, such as github.com-work, or its second SSH address.
+    if "." not in host or re.search(r"(^|[.-])github\.com(-|$)", host):
+        host = "github.com"
+    return f"{host}/{match.group(2)}"
+
+
+def start(pushed: dict, home: Path) -> None:
+    """Follow a push that events.push() found."""
+    where = repository(pushed["url"])
+    if not where or not pushed["commit"]:
+        config.log(home, "CI result skipped: not on GitHub, or pushed from another project")
+        return
+    gh = shutil.which("gh")
+    if not gh or not signed_in(gh, where.split("/")[0]):
         config.log(home, "CI result skipped: GitHub CLI is missing or signed out")
         return
-    remotes = _run([git, "config", "--get-regexp", r"^remote\..*\.url$"], cwd).stdout
-    found = None if ref.startswith("-") else _run([git, "rev-parse", "--verify", "--quiet", ref + "^{commit}"], cwd)
-    if b"github" not in remotes or not found or found.returncode:
-        config.log(home, "CI result skipped: no GitHub remote, or the pushed commit was not found")
-        return
-    home.mkdir(parents=True, exist_ok=True)
-    config.background(["watch", cwd, found.stdout.decode("ascii").strip()], home)
+    # After a push to a fork, the pull request's checks run in the original repository.
+    known = {repository(url) for url in events.remotes_of(pushed["cwd"]).values()} - {None, where}
+    others = sorted(other for other in known if other.split("/")[0] == where.split("/")[0])
+    config.background(["watch", pushed["cwd"], pushed["commit"], pushed["ref"], where, *others], home)
 
 
-def runs(gh: str, cwd: str, sha: str) -> Optional[list]:
-    """The commit's workflow runs, or None if GitHub could not be asked."""
+def runs(gh: str, sha: str, ref: str, where: str, *filters: str) -> Optional[list]:
+    """The workflow runs for a commit on this branch or tag, or None if GitHub could not be asked.
+
+    The same commit can have older runs on another branch. Those are not the result of this push.
+    """
     try:
-        answer = _run([gh, "run", "list", "--commit", sha, "--limit", "100", "--json", "status,conclusion"], cwd)
+        answer = _run([gh, "run", "list", f"--repo={where}", f"--commit={sha}", f"--branch={ref}", "--limit=100",
+                       "--json=status,conclusion", *filters], HERE)
         return json.loads(answer.stdout) if answer.returncode == 0 else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
-def _checks(gh: str, cwd: str, sha: str):
+def _checks(gh: str, sha: str, ref: str, where: str, others: tuple):
     while True:
-        yield runs(gh, cwd, sha)
+        found = runs(gh, sha, ref, where)
+        for other in others if found is not None else ():
+            found += runs(gh, sha, ref, other, "--event=pull_request") or []
+        yield found
         time.sleep(INTERVAL)
 
 
@@ -86,13 +110,13 @@ def result(checks: Iterable[Optional[list]]) -> Optional[str]:
     return None
 
 
-def watch(cwd: str, sha: str, home: Path) -> None:
-    name = f"ci-{sha}.lock"
+def watch(cwd: str, sha: str, ref: str, where: str, *others: str, home: Path) -> None:
+    name = f"ci-{hashlib.sha256(' '.join((sha, ref, where)).encode()).hexdigest()[:16]}.lock"
     try:
-        with speech.turn(home, 0, name) as mine:
+        with config.turn(home, 0, name) as mine:
             if not mine:
                 return
-            outcome = result(_checks(shutil.which("gh") or "gh", cwd, sha))
+            outcome = result(_checks(shutil.which("gh") or "gh", sha, ref, where, others))
             config.log(home, f"CI: {outcome or 'no runs found'}")
             settings = config.load(home)
             if outcome and settings["enabled"] and settings["announce"]["ci"]:

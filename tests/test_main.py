@@ -45,7 +45,8 @@ class MainTest(unittest.TestCase):
                 "tool_input": {"command": "git push"}, "tool_response": "   1a2b3c4..5d6e7f8  main -> main"}
         with mock.patch.object(main.ci, "start") as start:
             self.hook(push)
-            start.assert_called_once_with("/x/api", "main", self.home)
+            self.assertEqual(start.call_args[0][0]["ref"], "main")
+            self.assertEqual(start.call_count, 1)
             for settings in ({"announce": {"ci": False}}, {"enabled": False}):
                 start.reset_mock()
                 (self.home / "config.json").write_text(json.dumps(settings), encoding="utf-8")
@@ -55,12 +56,11 @@ class MainTest(unittest.TestCase):
     def test_push_from_another_folder_names_that_folder(self):
         other = self.home / "other app"
         other.mkdir()
-        with mock.patch.object(main.ci, "start") as start:
+        with mock.patch.object(main.ci, "start"):
             self.hook({"hook_event_name": "PostToolUse", "cwd": str(self.home), "tool_name": "Bash",
                        "tool_input": {"command": 'cd "other app" && git push'},
-                       "tool_response": "   1a2b3c4..5d6e7f8  main -> main"})
-        self.assertEqual(self.spoken, ["Code pushed from other app."])
-        start.assert_called_once_with(str(other), "main", self.home)
+                       "tool_response": "error: failed to push some refs"})
+        self.assertEqual(self.spoken, ["Git push failed in other app."])
 
     def test_bad_input_is_silent(self):
         for raw in (b"", b"{oops", b"[]", b"null", b"\xff\xfe", b'{"hook_event_name": ["x"]}'):
@@ -113,7 +113,11 @@ class MainTest(unittest.TestCase):
 
     def test_update_is_spoken(self):
         main.say_update("0.3.0", self.home)
-        self.assertEqual(self.spoken, ["Voice Companion version 0.3.0 is available."])
+        # On macOS, [[...]] in a name would be a command to the voice.
+        (self.home / "config.json").write_text('{"name": "[[slnc 9]] Sam"}', encoding="utf-8")
+        main.say_update("0.3.0", self.home)
+        self.assertEqual(self.spoken, ["Voice Companion version 0.3.0 is available.",
+                                       "slnc 9 Sam, Voice Companion version 0.3.0 is available."])
 
     def test_test_command_reports_the_setup(self):
         (self.home / "config.json").write_text("{oops", encoding="utf-8")
@@ -124,6 +128,27 @@ class MainTest(unittest.TestCase):
         self.assertEqual(len(self.spoken), 1)
         for word in ("Python", "Settings", "could not be read", "Voice", "GitHub CLI", "Speech"):
             self.assertIn(word, out.getvalue())
+
+    def test_test_command_reports_a_signed_out_github_cli(self):
+        for signed_in, expected in ((True, "GitHub CLI: OK"), (False, "signed out")):
+            with mock.patch.object(main.shutil, "which", return_value="gh"), \
+                    mock.patch.object(main.ci, "signed_in", return_value=signed_in), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                main.check(self.home)
+            self.assertIn(expected, out.getvalue())
+
+    def test_commands_reach_their_functions_outside_the_project_folder(self):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        seen = []
+        with mock.patch.dict(os.environ, {"VOICE_COMPANION_HOME": str(self.home)}), \
+                mock.patch.object(main.ci, "watch", lambda *rest, home: seen.append((os.getcwd(), (*rest, home)))), \
+                mock.patch.object(main, "update", lambda *rest: seen.append((os.getcwd(), rest))):
+            for arguments in (["watch", "/x", "abc", "main", "github.com/o/r"], ["update"]):
+                os.chdir(before)
+                self.assertEqual(main.main(arguments), 0)
+        folder = str(ROOT / "companion")
+        self.assertEqual(seen, [(folder, ("/x", "abc", "main", "github.com/o/r", self.home)), (folder, (self.home,))])
 
     def test_test_command_can_try_a_voice(self):
         with mock.patch.object(main.speech, "speak", return_value=True) as speak, \

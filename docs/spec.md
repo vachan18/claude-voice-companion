@@ -11,7 +11,7 @@ flowchart LR
   A[Claude Code hook] --> B[events.py: choose the sentence]
   B --> C[speech.py: wait for its turn, then speak]
   C --> D[macOS: say]
-  C --> E[Windows: System.Speech]
+  C --> E[Windows: Media.SpeechSynthesis, else System.Speech]
   B -->|after a push| F[ci.py: background watcher]
   F -->|gh run list| G[GitHub Actions]
   F --> C
@@ -21,10 +21,10 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 
 | File | Job | Knows about the OS? |
 |---|---|---|
-| `companion/__main__.py` | Commands `hook`, `test`, `voices`, `watch` | No |
-| `companion/config.py` | Read settings, write the log, start other programs | Only to start a background process |
+| `companion/__main__.py` | Commands `hook`, `test`, `voices`, `update`, and `watch` and `say-update` for its own use | No |
+| `companion/config.py` | Read settings, write the log, locks, start other programs | Only for locks and background processes |
 | `companion/events.py` | Turn hook JSON into a sentence or nothing | No |
-| `companion/speech.py` | Take turns speaking; macOS and Windows voices | Yes |
+| `companion/speech.py` | macOS and Windows voices, one message at a time | Yes |
 | `companion/ci.py` | Check GitHub Actions for a pushed commit | No |
 | `companion/updates.py` | Check for a newer version of the plugin | No |
 
@@ -34,13 +34,13 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 |---|---|---|---|
 | DES-001 | A separate plugin and repository, with its own marketplace file | Different product, release cycle and tests from Agent Factory | Inside the `agent-factory` plugin: every skills user would get speech |
 | DES-002 | Start hooks with `python3 "<plugin>/companion" hook \|\| python "<plugin>/companion" hook` in Git Bash or `sh` | On Windows `python3` can be missing or a Store placeholder. The program always exits 0, so the second part runs only if `python3` cannot start | A fixed `python` or `python3`: each is missing on some machines. Windows PowerShell 5.1 does not support `\|\|`, hence ASM-002 |
-| DES-003 | All hooks use `async: true` | Speech never delays Claude | Normal hooks: Claude waits for speech |
+| DES-003 | All hooks except `SessionStart` (DES-018) use `async: true` | Speech never delays Claude | Normal hooks: Claude waits for speech |
 | DES-004 | Use `Notification` for permission prompts | In terminals it waits about 6 seconds without typing, so it stays quiet if you are there | `PermissionRequest`: kept as the fallback if ASM-004 fails |
 | DES-005 | Save the time of each prompt; at `Stop`, speak only after `min_turn_seconds` (30) | 177 "finished" alerts in the existing log | Announcing every turn; set 0 to get this |
 | DES-006 | One operating-system file lock around speech. A message that waits over 60 seconds is dropped and logged | No overlap and no queue service. The OS frees the lock if a process dies. Order between waiting messages is not guaranteed | A queue service: a permanent process to manage |
 | DES-007 | Send the sentence to the voice program through standard input | Names with quotes or `$()` cannot become commands | Putting text into the command line |
 | DES-008 | Recognize a push from git's output (`old..new  main -> main`) or, if it printed none, from git's record of a push of the current branch while the command ran | `git push -q` prints nothing: 152 of 182 real pushes in the owner's history. `echo "git push"`, dry runs and "Everything up-to-date" stay silent | Matching the command only |
-| DES-009 | A detached watcher runs `gh run list --commit <sha>` every 15 seconds | Covers all workflows for that commit and survives the hook ending | `gh run watch`: follows one run only |
+| DES-009 | A detached watcher runs `gh run list` for the pushed commit, branch or tag, and repository every 15 seconds | Covers all workflows for that push and survives the hook ending. The same commit can have older results on another branch | `gh run watch`: follows one run only |
 | DES-010 | Settings, state and log in `~/.claude/voice-companion/` | Same path form on both systems; survives plugin updates | Plugin options: not a shared JSON file as required |
 | DES-011 | Announce errors from `StopFailure` only, plus failed pushes | The turn has really stopped and needs the user | `PostToolUseFailure` for every tool: constant alerts for problems Claude fixes itself |
 | DES-012 | One `test` command speaks and reports the setup | A silent plugin is otherwise hard to diagnose | Reporting problems from hooks: they must print nothing |
@@ -50,6 +50,7 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-016 | Say that background work is still running when `Stop` lists any | The turn is over but the work is not | Silence: a development server would hide every finished turn |
 | DES-017 | At session start, at most once a day, read `version` from `plugin.json` on the repository's main branch with `curl` and a 2-second limit | That is the version Claude Code installs. `curl` comes with both systems, and its limit covers a missing network | GitHub releases: can differ from what is installed. Relying on auto-update: off by default for third-party plugins |
 | DES-018 | Show the notice from a normal (not background) hook in every session until updated; say it aloud once per version | Claude Code does not show the user messages from background hooks | Updating without asking: the user should decide |
+| DES-019 | Take the pushed commit from what git printed or recorded, before speaking. If this project does not know the commit, name the repository that git printed and do not follow CI | A branch name alone can mean another project's branch, or a newer commit made while speaking | Resolving the branch name later: announced results of commits that were not pushed |
 
 ## 3. Hook events and sentences
 
@@ -95,27 +96,28 @@ CI: "{name}, CI passed in {project}." / "CI failed" / "CI was cancelled".
 | `normal` | 180 | 1.0 | 0 |
 | `fast` | 230 | 1.3 | 3 |
 
-An empty `voice` uses the system default. An unknown voice falls back to the default and is logged. Invalid JSON uses all defaults and is logged; `test` shows the problem.
+An empty `voice` uses the system default. An unknown voice falls back to the default and is logged. Invalid JSON uses all defaults and is logged, except that speech stays off if the file says `"enabled": false`; `test` shows the problem.
 
 ## 5. CI watcher rules
 
-1. Take the local branch from git's push output and resolve its commit with `git rev-parse`, in the hook's `cwd`.
-2. Lock on the commit, so one commit has one watcher.
+1. Take the commit, the branch or tag, and the repository from the push (DES-019). Ask GitHub about exactly these, and about pull request runs for that commit in the project's other GitHub remotes, because a fork's pull request is checked in the original repository. The folder is not needed after that, so the project folder may be deleted meanwhile.
+2. Lock on these three, so one push has one watcher.
 3. If no run appears within 2 minutes, end silently: the project may have no Actions.
 4. Any run that ends as `failure`, `timed_out`, `startup_failure` or `action_required`: say failed at once and end.
 5. All runs complete in two checks in a row: say cancelled if any was cancelled, otherwise passed.
-6. End after 60 minutes, or after 5 `gh` errors in a row, and say "I could not get the CI result for {project}."
-7. If `gh` is missing or signed out, or the project has no GitHub remote, log it and do not start.
+6. End after 60 minutes, or after 5 minutes of `gh` errors in a row, and say "I could not get the CI result for {project}."
+7. If `gh` is missing or signed out, or the push did not go to GitHub, log it and do not start.
 
 A `cd <folder>` at the start of the command is followed, for the project name and for CI: 140 of the same 182 pushes begin that way.
 
-**Known limits:** `git -C <folder> push`, a `cd` later in the command or one using a variable, and quiet pushes of a tag or of a branch that is not checked out can be missed.
+**Known limits:** quiet pushes can be missed after `git -C <folder>`, after a `cd` later in the command or one using a variable, and for a tag or a branch that is not checked out. If one command pushes several branches or tags, CI is followed for the first.
 
 ## 6. Failures and safety
 
 - Any internal error is logged by type and the hook exits 0 with no output. Standard output matters: text printed by `UserPromptSubmit` would enter Claude's context.
 - Speech is stopped after 30 seconds. `gh` and `git` calls have a 20-second limit.
 - Programs are started with argument lists, never through a shell.
+- The git checks after a push never verify signatures, because a project's own git settings choose the program for that.
 - The log holds event names and error types, never commands or messages. It is trimmed to 200 lines.
 - Hook JSON is untrusted. Only the last folder name of `cwd` is used, without control characters and cut to 60 characters.
 
@@ -131,7 +133,7 @@ A `cd <folder>` at the start of the command is followed, for the project name an
 | Background process after its parent exits | Survived, when started from a normal shell. It also survived the plugin's real hook command and spoke the CI result of a real commit |
 | `gh run list --commit` | Returned all three runs of a commit, 1.2 s |
 
-Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks) and [plugins reference](https://code.claude.com/docs/en/plugins-reference). The field names used match the reference's own examples for `Stop`, `StopFailure`, `PostToolUse` and `PostToolUseFailure`. Events from a real session are still to be checked (Task 5). **Nothing has been tested on macOS.**
+Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks) and [plugins reference](https://code.claude.com/docs/en/plugins-reference). The field names used match the reference's own examples for `Stop`, `StopFailure`, `PostToolUse` and `PostToolUseFailure`. Events from a real session are still to be checked (Task 5). On macOS, the automated tests create real speech, but nobody has listened to it yet.
 
 ## 8. Acceptance criteria
 
@@ -147,7 +149,7 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 | REQ-008 | DES-007 | AC-008: each system creates a real audio file with its own voice; special characters do not run | TEST-008: `test_speech` on both CI systems |
 | REQ-009 | DES-010 | AC-009: missing, partial and invalid files work; each switch silences its announcement | TEST-009: `test_config`, `test_events` |
 | REQ-010 | DES-012 | AC-010: `test` speaks and reports Python, voice, settings and `gh` | TEST-010: `test_main`, live |
-| NFR-001 | DES-003 | AC-011: bad input gives exit 0 and no output; every hook is async | TEST-011: `test_main`, `test_plugin` |
+| NFR-001 | DES-003 | AC-011: bad input gives exit 0 and no output; every hook except `SessionStart` is async | TEST-011: `test_main`, `test_plugin` |
 | NFR-002 | DES-003 | AC-012: speech starts within 3 s | TEST-012: Timed live on each system |
 | NFR-003 | DES-010 | AC-013: a marker word in the prompt, command and reply is never spoken or logged | TEST-013: `test_main` |
 | NFR-004 | DES-006 | AC-014: standard library only; no process remains when idle | TEST-014: Review, live |
@@ -157,6 +159,7 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 | REQ-008 | DES-013 | AC-018: every listed voice can speak; an unknown one falls back | TEST-018: `test_speech` on both CI systems |
 | REQ-008 | DES-013 | AC-019: if the newer Windows system fails, the older one speaks | TEST-019: `test_speech` |
 | REQ-011 | DES-017 | AC-020: a newer version is shown with its commands and spoken once; failures, older versions and the off switch are silent | TEST-020: `test_updates`, live |
+| REQ-004 | DES-019 | AC-021: a push of another project is not announced as this one, and CI is followed for exactly the pushed commit | TEST-021: `test_push` with real repositories |
 
 ## 9. Rollout
 

@@ -1,9 +1,11 @@
-"""Settings and log. Nothing here depends on the operating system."""
+"""Settings, log, locks and starting other programs."""
 import copy
 import json
+import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 DEFAULTS = {
@@ -41,14 +43,48 @@ def background(arguments: list, home: Path) -> None:
         subprocess.Popen(command, creationflags=flags, **options)
 
 
+def _try_lock(file) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+@contextmanager
+def turn(home: Path, wait: float, name: str = "speech.lock"):
+    """Hold a lock shared by all sessions. Yields False if it stayed busy for `wait` seconds.
+
+    Closing the file, or the process ending in any way, releases the lock.
+    """
+    home.mkdir(parents=True, exist_ok=True)
+    give_up = time.monotonic() + wait
+    with open(home / name, "a+b") as file:
+        mine = _try_lock(file)
+        while not mine and time.monotonic() < give_up:
+            time.sleep(0.1)
+            mine = _try_lock(file)
+        yield mine
+
+
 def log(home: Path, text: str) -> None:
     """Add a line to the log. Never pass prompts, commands or replies to this."""
     try:
-        home.mkdir(parents=True, exist_ok=True)
-        path = home / "companion.log"
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        lines.append(time.strftime("%Y-%m-%d %H:%M:%S ") + text)
-        path.write_text("\n".join(lines[-LOG_LINES:]) + "\n", encoding="utf-8")
+        with turn(home, 2, "log.lock") as mine:
+            if not mine:
+                return
+            path = home / "companion.log"
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+            lines.append(time.strftime("%Y-%m-%d %H:%M:%S ") + text)
+            path.write_text("\n".join(lines[-LOG_LINES:]) + "\n", encoding="utf-8")
     except (OSError, UnicodeError):
         pass
 
@@ -68,10 +104,15 @@ def read(home: Path):
     path = home / "config.json"
     try:
         # utf-8-sig also accepts the marker that Windows PowerShell adds.
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        raw = path.read_bytes()
+        data = json.loads(raw.decode("utf-8-sig"))
     except FileNotFoundError:
         return settings, None
-    except (OSError, ValueError) as error:
+    except OSError as error:
+        return settings, f"config.json could not be read ({type(error).__name__}); using the defaults"
+    except ValueError as error:
+        # A typing mistake elsewhere in the file must not turn speech back on.
+        settings["enabled"] = not re.search(rb'"enabled"\s*:\s*false', raw)
         return settings, f"config.json could not be read ({type(error).__name__}); using the defaults"
     if not isinstance(data, dict):
         return settings, "config.json must hold a JSON object; using the defaults"

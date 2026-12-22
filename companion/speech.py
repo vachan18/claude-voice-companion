@@ -4,8 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import time
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -77,38 +75,6 @@ try {
 """
 
 
-def _try_lock(file) -> bool:
-    try:
-        if sys.platform == "win32":
-            import msvcrt
-
-            file.seek(0)
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
-
-
-@contextmanager
-def turn(home: Path, wait: float, name: str = "speech.lock"):
-    """Hold a lock shared by all sessions. Yields False if it stayed busy for `wait` seconds.
-
-    Closing the file, or the process ending in any way, releases the lock.
-    """
-    home.mkdir(parents=True, exist_ok=True)
-    give_up = time.monotonic() + wait
-    with open(home / name, "a+b") as file:
-        mine = _try_lock(file)
-        while not mine and time.monotonic() < give_up:
-            time.sleep(0.1)
-            mine = _try_lock(file)
-        yield mine
-
-
 def _powershell(script: str, data: str = "") -> subprocess.CompletedProcess:
     return subprocess.run(
         [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", script],
@@ -156,7 +122,7 @@ def speak(text: str, settings: dict, home: Path, output: Optional[Path] = None) 
     if not engine:
         config.log(home, "this operating system is not supported")
         return False
-    with turn(home, MAX_WAIT) as mine:
+    with config.turn(home, MAX_WAIT) as mine:
         if not mine:
             config.log(home, "message dropped: others were speaking for too long")
             return False
