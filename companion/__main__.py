@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -65,7 +66,10 @@ def check(home: Path, voice: str = "") -> int:
         print("            Announcements are off (\"enabled\": false)")
     print(f"Voice:      {settings['voice'] or 'system default'}")
     gh = shutil.which("gh")
-    state = "not found" if not gh else "OK" if ci.signed_in(gh) else "found, but signed out (run: gh auth login)"
+    try:
+        state = "not found" if not gh else "OK" if ci.signed_in(gh) else "found, but signed out (run: gh auth login)"
+    except (OSError, subprocess.SubprocessError):
+        state = "found, but it did not answer"
     print(f"GitHub CLI: {state}{'' if state == 'OK' else ', so CI results are not announced'}")
     worked = speech.speak(events.address("voice companion is ready.", settings), settings, home)
     print(f"Speech:     {'OK' if worked else 'failed, see ' + str(home / 'companion.log')}")

@@ -84,7 +84,7 @@ You can add more voices in your system's speech settings.
 - **Privacy:** your prompts, code, commands and Claude's replies are never spoken or saved. The project's folder name is spoken, so mind who is listening.
 - **Permission messages** can come about 6 seconds after the prompt appears. Claude Code waits to see whether you are already there.
 - **Pushes** are announced only when Claude makes them, not when you push yourself. If Claude pushes a different project from the one it is working in, you hear that repository's name but no CI result.
-- **CI** means GitHub Actions. If nothing starts within 2 minutes, it stays silent.
+- **CI** means GitHub Actions. If nothing starts within 2 minutes, every check is skipped, or a newer push cancels the checks, it stays silent.
 
 ## No sound?
 
