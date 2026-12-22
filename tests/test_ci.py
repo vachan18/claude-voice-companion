@@ -1,5 +1,6 @@
 import copy
 import itertools
+import json
 import subprocess
 import tempfile
 import unittest
@@ -35,6 +36,14 @@ class ResultTest(unittest.TestCase):
     def test_cancelled(self):
         done = [run("success"), run("cancelled")]
         self.check("cancelled", done, done)
+
+    def test_only_a_run_that_did_something_counts_as_passed(self):
+        for conclusions, expected in (
+            (["skipped"], None), (["skipped", "skipped"], None), (["neutral"], "passed"),
+            (["stale"], "unknown"), (["success", "stale"], "unknown"), (["stale", "cancelled"], "cancelled"),
+        ):
+            done = [run(conclusion) for conclusion in conclusions]
+            self.check(expected, done, done)
 
     def test_no_runs_is_silent(self):
         reads = itertools.count()
@@ -82,6 +91,25 @@ class WatchTest(unittest.TestCase):
             self.watch()
         self.assertEqual(self.spoken, [])
 
+    def test_run_cancelled_by_a_newer_push_is_silent(self):
+        def gh(newest):
+            def answer(command, cwd):
+                if "--commit=abc" in command:
+                    return subprocess.CompletedProcess(command, 0, json.dumps([run("cancelled")]).encode(), b"")
+                self.assertIn("--branch=main", command)
+                return subprocess.CompletedProcess(command, 0 if newest is not None else 1, json.dumps(newest).encode(), b"")
+            return mock.patch.object(ci, "_run", side_effect=answer)
+        for newest, spoken in (
+            ([{"headSha": "def"}], []),
+            ([{"headSha": "abc"}], ["CI was cancelled in My App."]),  # Cancelled by a person.
+            ([], ["CI was cancelled in My App."]),
+            (None, ["CI was cancelled in My App."]),  # GitHub could not be asked.
+        ):
+            self.spoken.clear()
+            with gh(newest):
+                self.watch()
+            self.assertEqual(self.spoken, spoken, newest)
+
     def test_reads_gh_output_and_treats_failures_as_errors(self):
         def answer(code, out):
             return mock.patch.object(ci, "_run", return_value=subprocess.CompletedProcess([], code, out, b""))
@@ -121,6 +149,18 @@ class WatchTest(unittest.TestCase):
             signed_in.return_value, which.return_value = True, None
             ci.start(pushed, self.home)
             background.assert_not_called()
+
+    def test_start_names_the_repository_and_not_the_folder_inside_it(self):
+        inside = self.home / "my-app" / "src"
+        inside.mkdir(parents=True)
+        (self.home / "my-app" / ".git").mkdir()
+        pushed = {"failed": False, "cwd": str(inside), "commit": "abc", "ref": "main", "url": "git@github.com:o/r.git"}
+        with mock.patch.object(ci.shutil, "which", return_value="gh"), \
+                mock.patch.object(ci, "signed_in", return_value=True), \
+                mock.patch.object(ci.events, "remotes_of", return_value={}), \
+                mock.patch.object(config, "background") as background:
+            ci.start(pushed, self.home)
+        self.assertEqual(background.call_args[0][0][1], str(self.home / "my-app"))
 
     def test_github_addresses(self):
         for url, expected in (

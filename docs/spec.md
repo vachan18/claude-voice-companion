@@ -104,7 +104,7 @@ An empty `voice` uses the system default. An unknown voice falls back to the def
 2. Lock on these three, so one push has one watcher.
 3. If no run appears within 2 minutes, end silently: the project may have no Actions.
 4. Any run that ends as `failure`, `timed_out`, `startup_failure` or `action_required`: say failed at once and end.
-5. All runs complete in two checks in a row: say cancelled if any was cancelled, otherwise passed.
+5. All runs complete in two checks in a row: say cancelled if any was cancelled, unknown (rule 6) if GitHub marked any as stale, and otherwise passed. End silently if every run was skipped, or if runs were cancelled and the newest run on the branch is for another commit: a newer push replaced this one.
 6. End after 60 minutes, or after 5 minutes of `gh` errors in a row, and say "I could not get the CI result for {project}."
 7. If `gh` is missing or signed out, or the push did not go to GitHub, log it and do not start.
 
@@ -119,7 +119,7 @@ A `cd <folder>` at the start of the command is followed, for the project name an
 - Programs are started with argument lists, never through a shell.
 - The git checks after a push never verify signatures, because a project's own git settings choose the program for that.
 - The log holds event names and error types, never commands or messages. It is trimmed to 200 lines.
-- Hook JSON is untrusted. Only the last folder name of `cwd` is used, without control characters and cut to 60 characters.
+- Hook JSON is untrusted. Only one folder name is used, that of the repository around `cwd` or else the last one in `cwd`, without control characters and cut to 60 characters.
 
 **Undo:** set `"enabled": false`, or uninstall the plugin and delete `~/.claude/voice-companion/`.
 

@@ -137,6 +137,16 @@ class MainTest(unittest.TestCase):
                 main.check(self.home)
             self.assertIn(expected, out.getvalue())
 
+    def test_test_command_survives_a_github_cli_that_hangs_or_cannot_start(self):
+        for error in (subprocess.TimeoutExpired("gh", 20), OSError()):
+            self.spoken.clear()
+            with mock.patch.object(main.shutil, "which", return_value="gh"), \
+                    mock.patch.object(main.ci, "signed_in", side_effect=error), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main.check(self.home), 0)
+            self.assertIn("did not answer", out.getvalue())
+            self.assertEqual(len(self.spoken), 1)
+
     def test_commands_reach_their_functions_outside_the_project_folder(self):
         before = os.getcwd()
         self.addCleanup(os.chdir, before)

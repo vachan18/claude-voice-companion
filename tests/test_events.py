@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import ROOT  # noqa: F401
 import config
@@ -162,6 +163,28 @@ class EventsTest(unittest.TestCase):
         self.assertLess(len(odd), 110)
         self.settings["name"] = ""
         self.assertEqual(self.say(stop), "Claude stopped with an error in My App.")
+
+    def test_folder_inside_a_repository_is_called_by_the_repository(self):
+        stop = {"hook_event_name": "StopFailure"}
+        with tempfile.TemporaryDirectory() as folder:
+            inside = Path(folder) / "my-app" / "src" / "components"
+            inside.mkdir(parents=True)
+            self.assertIn("in components.", self.say({**stop, "cwd": str(inside)}))
+            (Path(folder) / "my-app" / ".git").mkdir()
+            self.assertIn("in my-app.", self.say({**stop, "cwd": str(inside)}))
+            self.assertIn("in my-app.", self.say({**stop, "cwd": str(inside.parent.parent)}))
+            worktree = inside / "worktree"  # Has a file named .git instead of a folder.
+            worktree.mkdir()
+            (worktree / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
+            self.assertIn("in worktree.", self.say({**stop, "cwd": str(worktree)}))
+
+    def test_settings_repository_in_the_home_folder_is_not_the_project(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / ".git").mkdir()
+            (Path(folder) / "notes").mkdir()
+            with mock.patch.dict(os.environ, {"HOME": folder, "USERPROFILE": folder}):
+                said = self.say({"hook_event_name": "StopFailure", "cwd": str(Path(folder) / "notes")})
+        self.assertIn("in notes.", said)
 
     def test_each_switch_silences_its_announcement(self):
         payloads = {

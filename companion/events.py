@@ -28,8 +28,19 @@ DAY = 86400
 SAME_DIALOG = 20  # Seconds in which a permission notification can belong to a question.
 
 
+def project_folder(cwd: str) -> str:
+    """The repository that a folder is in, so that work in `my-app/src` is called "my-app"; else the folder."""
+    folder, home = Path(cwd), Path(os.path.expanduser("~"))
+    for place in (folder, *folder.parents) if folder.is_absolute() else ():
+        if place == home:  # Some people keep their settings in a repository there.
+            break
+        if os.path.exists(place / ".git"):  # A folder, or a file in a worktree.
+            return str(place)
+    return cwd
+
+
 def _project(payload: dict) -> str:
-    parts = [part for part in re.split(r"[\\/]+", str(payload.get("cwd") or "")) if part]
+    parts = [part for part in re.split(r"[\\/]+", project_folder(str(payload.get("cwd") or ""))) if part]
     name = parts[-1] if parts else ""
     # macOS "say" treats [[...]] as commands, so brackets go too.
     name = "".join(char if char.isprintable() and char not in "[]" else " " for char in name)

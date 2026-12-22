@@ -59,7 +59,16 @@ def start(pushed: dict, home: Path) -> None:
     # After a push to a fork, the pull request's checks run in the original repository.
     known = {repository(url) for url in events.remotes_of(pushed["cwd"]).values()} - {None, where}
     others = sorted(other for other in known if other.split("/")[0] == where.split("/")[0])
-    config.background(["watch", pushed["cwd"], pushed["commit"], pushed["ref"], where, *others], home)
+    config.background(["watch", events.project_folder(pushed["cwd"]), pushed["commit"], pushed["ref"], where, *others], home)
+
+
+def _list(gh: str, ref: str, where: str, *options: str) -> Optional[list]:
+    """The workflow runs on this branch or tag, newest first, or None if GitHub could not be asked."""
+    try:
+        answer = _run([gh, "run", "list", f"--repo={where}", f"--branch={ref}", *options], HERE)
+        return json.loads(answer.stdout) if answer.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def runs(gh: str, sha: str, ref: str, where: str, *filters: str) -> Optional[list]:
@@ -67,12 +76,14 @@ def runs(gh: str, sha: str, ref: str, where: str, *filters: str) -> Optional[lis
 
     The same commit can have older runs on another branch. Those are not the result of this push.
     """
-    try:
-        answer = _run([gh, "run", "list", f"--repo={where}", f"--commit={sha}", f"--branch={ref}", "--limit=100",
-                       "--json=status,conclusion", *filters], HERE)
-        return json.loads(answer.stdout) if answer.returncode == 0 else None
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+    return _list(gh, ref, where, f"--commit={sha}", "--limit=100", "--json=status,conclusion", *filters)
+
+
+def _replaced(gh: str, sha: str, ref: str, where: str, others: tuple) -> bool:
+    """Whether a newer push has runs on this branch. GitHub can cancel the older ones because of it."""
+    newest = [_list(gh, ref, where, "--limit=1", "--json=headSha")]
+    newest += [_list(gh, ref, other, "--limit=1", "--json=headSha", "--event=pull_request") for other in others]
+    return any(found and found[0]["headSha"] != sha for found in newest)
 
 
 def _checks(gh: str, sha: str, ref: str, where: str, others: tuple):
@@ -85,7 +96,7 @@ def _checks(gh: str, sha: str, ref: str, where: str, others: tuple):
 
 
 def result(checks: Iterable[Optional[list]]) -> Optional[str]:
-    """Return passed, failed, cancelled or unknown, or None if there is nothing to follow."""
+    """Return passed, failed, cancelled or unknown, or None if there is nothing to say."""
     errors = empty = complete = 0
     for number, found in enumerate(checks, 1):
         if found is None:
@@ -104,7 +115,11 @@ def result(checks: Iterable[Optional[list]]) -> Optional[str]:
             # Look twice: another workflow can start just after the first one ends.
             complete = complete + 1 if found and len(conclusions) == len(found) else 0
             if complete == 2:
-                return "cancelled" if "cancelled" in conclusions else "passed"
+                if "cancelled" in conclusions:
+                    return "cancelled"
+                if "stale" in conclusions:  # GitHub gave up on it.
+                    return "unknown"
+                return None if set(conclusions) == {"skipped"} else "passed"
         if number == MAX_CHECKS:
             return "unknown"
     return None
@@ -116,8 +131,11 @@ def watch(cwd: str, sha: str, ref: str, where: str, *others: str, home: Path) ->
         with config.turn(home, 0, name) as mine:
             if not mine:
                 return
-            outcome = result(_checks(shutil.which("gh") or "gh", sha, ref, where, others))
-            config.log(home, f"CI: {outcome or 'no runs found'}")
+            gh = shutil.which("gh") or "gh"
+            outcome = result(_checks(gh, sha, ref, where, others))
+            if outcome == "cancelled" and _replaced(gh, sha, ref, where, others):
+                outcome = None
+            config.log(home, f"CI: {outcome or 'nothing to announce'}")
             settings = config.load(home)
             if outcome and settings["enabled"] and settings["announce"]["ci"]:
                 speech.speak(events.phrase(WORDS[outcome], {"cwd": cwd}, settings), settings, home)
