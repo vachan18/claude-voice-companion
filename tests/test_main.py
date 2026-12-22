@@ -99,6 +99,22 @@ class MainTest(unittest.TestCase):
             if path.is_file():
                 self.assertNotIn(SECRET, path.read_text(encoding="utf-8"))
 
+    def test_update_prints_one_json_message_or_nothing(self):
+        for text, expected in (("New version", {"systemMessage": "New version"}), (None, None)):
+            out = io.StringIO()
+            with mock.patch.object(main.updates, "notice", return_value=text), contextlib.redirect_stdout(out):
+                main.update(self.home)
+            self.assertEqual(json.loads(out.getvalue()) if out.getvalue() else None, expected)
+        out = io.StringIO()
+        with mock.patch.object(main.updates, "notice", side_effect=RuntimeError(SECRET)), contextlib.redirect_stdout(out):
+            main.update(self.home)
+        self.assertEqual(out.getvalue(), "")
+        self.assertNotIn(SECRET, (self.home / "companion.log").read_text(encoding="utf-8"))
+
+    def test_update_is_spoken(self):
+        main.say_update("0.3.0", self.home)
+        self.assertEqual(self.spoken, ["Voice Companion version 0.3.0 is available."])
+
     def test_test_command_reports_the_setup(self):
         (self.home / "config.json").write_text("{oops", encoding="utf-8")
         out = io.StringIO()

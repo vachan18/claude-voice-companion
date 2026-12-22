@@ -11,6 +11,7 @@ import ci
 import config
 import events
 import speech
+import updates
 
 
 def home_folder() -> Path:
@@ -40,6 +41,22 @@ def hook(raw: bytes, home: Path) -> None:
         config.log(home, f"internal error: {type(error).__name__}")
 
 
+def update(home: Path) -> None:
+    """At session start, show a message if a newer version exists. Prints one JSON object or nothing."""
+    try:
+        text = updates.notice(config.load(home), home, time.time())
+        if text:
+            print(json.dumps({"systemMessage": text}))
+    except Exception as error:
+        config.log(home, f"update check error: {type(error).__name__}")
+
+
+def say_update(version: str, home: Path) -> None:
+    settings = config.load(home)
+    name = f"{settings['name']}, " if settings["name"] else ""
+    speech.speak(f"{name}Voice Companion version {version} is available.", settings, home)
+
+
 def check(home: Path, voice: str = "") -> int:
     settings, problem = config.read(home)
     settings["voice"] = voice or settings["voice"]
@@ -67,6 +84,12 @@ def main(arguments: list) -> int:
         return check(home, " ".join(arguments[1:]))
     if command == "voices":
         print("\n".join(speech.voices()))
+        return 0
+    if command == "update":
+        update(home)
+        return 0
+    if command == "say-update" and len(arguments) == 2:  # Started by updates.py, not by people.
+        say_update(arguments[1], home)
         return 0
     if command == "watch" and len(arguments) == 3:  # Started by ci.py, not by people.
         ci.watch(arguments[1], arguments[2], home)

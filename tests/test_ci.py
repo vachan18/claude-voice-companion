@@ -115,7 +115,7 @@ class WatchTest(unittest.TestCase):
         first = self.git("rev-parse", "HEAD")
         self.git("switch", "-c", "other")
         self.git("commit", "--allow-empty", "-m", "two")
-        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(ci, "_background") as background:
+        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(config, "background") as background:
             ci.start(str(self.repo), "main", self.home)
             background.assert_called_once_with(["watch", str(self.repo), first], self.home)
             background.reset_mock()
@@ -127,12 +127,12 @@ class WatchTest(unittest.TestCase):
         self.git("init", "-b", "main")
         self.git("remote", "add", "origin", "https://gitlab.com/o/r.git")
         self.git("commit", "--allow-empty", "-m", "one")
-        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(ci, "_background") as background:
+        with mock.patch.object(ci, "_signed_in", return_value=True), mock.patch.object(config, "background") as background:
             ci.start(str(self.repo), "main", self.home)
         background.assert_not_called()
 
     def test_without_gh_nothing_starts_and_it_is_logged(self):
-        with mock.patch.object(ci.shutil, "which", return_value=None), mock.patch.object(ci, "_background") as background:
+        with mock.patch.object(ci.shutil, "which", return_value=None), mock.patch.object(config, "background") as background:
             ci.start(str(self.repo), "main", self.home)
         background.assert_not_called()
         self.assertIn("GitHub CLI", (self.home / "companion.log").read_text(encoding="utf-8"))

@@ -3,7 +3,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Iterable, Optional
@@ -32,20 +31,6 @@ def _signed_in(gh: str, cwd: str) -> bool:
     return _run([gh, "auth", "token"], cwd).returncode == 0
 
 
-def _background(arguments: list, home: Path) -> None:
-    """Start this program again so that it outlives the hook."""
-    command = [sys.executable, str(Path(__file__).resolve().parent), *arguments]
-    options = {"cwd": str(home), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    if sys.platform != "win32":
-        subprocess.Popen(command, start_new_session=True, **options)
-        return
-    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-    try:
-        subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
-    except OSError:  # The terminal or editor does not allow leaving its process group.
-        subprocess.Popen(command, creationflags=flags, **options)
-
-
 def start(cwd: str, ref: str, home: Path) -> None:
     gh, git = shutil.which("gh"), shutil.which("git")
     if not gh or not git or not _signed_in(gh, cwd):
@@ -57,7 +42,7 @@ def start(cwd: str, ref: str, home: Path) -> None:
         config.log(home, "CI result skipped: no GitHub remote, or the pushed commit was not found")
         return
     home.mkdir(parents=True, exist_ok=True)
-    _background(["watch", cwd, found.stdout.decode("ascii").strip()], home)
+    config.background(["watch", cwd, found.stdout.decode("ascii").strip()], home)
 
 
 def runs(gh: str, cwd: str, sha: str) -> Optional[list]:
