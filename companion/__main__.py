@@ -1,7 +1,8 @@
-"""Claude Voice Companion. Commands: hook, test [voice], voices."""
+"""Claude Voice Companion. Commands: hook, test [voice], voices, mute [minutes | off]."""
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,25 @@ def say_update(version: str, home: Path) -> None:
     speech.speak(events.address(f"Voice Companion version {version} is available.", settings), settings, home)
 
 
+def muted_text(until: float) -> str:
+    return f"Muted until {time.strftime('%H:%M', time.localtime(until))}"
+
+
+def mute(home: Path, length: str) -> int:
+    """Silence every session for some minutes, or end that with "off"."""
+    if length == "off":
+        config.mute(home, None)
+        print("Announcements are on again")
+        return 0
+    if not re.fullmatch("[0-9]{1,4}", length) or not 0 < int(length) * 60 <= config.MAX_MUTE:
+        print(f"Give a number of minutes from 1 to {config.MAX_MUTE // 60}, or off")
+        return 2
+    until = time.time() + int(length) * 60
+    config.mute(home, until)
+    print(muted_text(until))
+    return 0
+
+
 def check(home: Path, voice: str = "") -> int:
     settings, problem = config.read(home)
     settings["voice"] = voice or settings["voice"]
@@ -64,6 +84,9 @@ def check(home: Path, voice: str = "") -> int:
     print(f"Settings:   {home / 'config.json'}: {problem or 'OK'}")
     if not settings["enabled"]:
         print("            Announcements are off (\"enabled\": false)")
+    muted = config.muted_until(home, time.time())
+    if muted:
+        print(f"            {muted_text(muted)}. Only this test speaks")
     print(f"Voice:      {settings['voice'] or 'system default'}")
     gh = shutil.which("gh")
     try:
@@ -71,7 +94,7 @@ def check(home: Path, voice: str = "") -> int:
     except (OSError, subprocess.SubprocessError):
         state = "found, but it did not answer"
     print(f"GitHub CLI: {state}{'' if state == 'OK' else ', so CI results are not announced'}")
-    worked = speech.speak(events.address("voice companion is ready.", settings), settings, home)
+    worked = speech.speak(events.address("voice companion is ready.", settings), settings, home, even_if_muted=True)
     print(f"Speech:     {'OK' if worked else 'failed, see ' + str(home / 'companion.log')}")
     return 0 if worked else 1
 
@@ -89,6 +112,8 @@ def main(arguments: list) -> int:
     if command == "voices":
         print("\n".join(speech.voices()))
         return 0
+    if command == "mute":
+        return mute(home, " ".join(arguments[1:]) or "60")
     if command == "update":
         update(home)
         return 0

@@ -50,7 +50,9 @@ python "$HOME/.claude/plugins/marketplaces/voice-companion/companion" test
 
 ## Make it yours
 
-To be called by your name, create a file named `config.json` in the folder `.claude/voice-companion` inside your home folder:
+In Claude Code, type `/voice-companion:setup`. It asks for your name, voice and which messages you want, saves them, and plays a test.
+
+To do it by hand, create a file named `config.json` in the folder `.claude/voice-companion` inside your home folder:
 
 ```json
 {
@@ -79,6 +81,18 @@ python "$HOME/.claude/plugins/marketplaces/voice-companion/companion" test Zira
 
 You can add more voices in your system's speech settings.
 
+## Mute it for a while
+
+In Claude Code, type one of these. It works in all sessions at once, and the sound comes back by itself.
+
+| Type | What happens |
+|---|---|
+| `/voice-companion:mute` | Silent for 60 minutes |
+| `/voice-companion:mute 15` | Silent for 15 minutes; up to 1440, which is a day |
+| `/voice-companion:mute off` | Sound on again now |
+
+Messages from that time are not repeated later. If GitHub Actions finishes after the mute ends, you still hear the result.
+
 ## Good to know
 
 - **Privacy:** your prompts, code, commands and Claude's replies are never spoken or saved. The project's folder name is spoken, so mind who is listening.
@@ -88,7 +102,7 @@ You can add more voices in your system's speech settings.
 
 ## No sound?
 
-1. Run the `test` command from step 3 above. It checks Python, your settings, the voice and the GitHub CLI.
+1. Run the `test` command from step 3 above. It checks Python, whether you muted it, your settings, the voice and the GitHub CLI.
 2. Check that your computer is not muted and that the right speaker is selected.
 3. In Claude Code, type `/hooks` and check that the plugin is listed. If not, start a new session.
 4. Look in `companion.log`, in the same folder as `config.json`. It lists what was spoken and what went wrong.

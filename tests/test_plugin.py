@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -55,6 +56,19 @@ class PluginTest(unittest.TestCase):
             end = "update" if event == "SessionStart" else "hook"
             for part in entries[0]["command"].split(" || "):
                 self.assertEqual(part.split()[-1], end, event)
+
+    def test_slash_commands_use_real_commands_of_the_plugin(self):
+        folders = {path.parent.name: path.read_text(encoding="utf-8") for path in ROOT.glob("skills/*/SKILL.md")}
+        self.assertEqual(set(folders), {"setup", "mute"})
+        used = {}
+        for name, text in folders.items():
+            _, top, body = text.split("---\n", 2)
+            self.assertIn("disable-model-invocation: true", top)  # Only the user starts these.
+            used[name] = set(re.findall(r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/companion" (\w+)', body))
+            for command in used[name]:  # Allowed without a question, with either name of Python.
+                for python in ("python3", "python"):
+                    self.assertIn(f'Bash({python} "${{CLAUDE_PLUGIN_ROOT}}/companion" {command}', top)
+        self.assertEqual(used, {"setup": {"test", "voices"}, "mute": {"mute"}})
 
     def test_marketplace_lists_the_plugin(self):
         folder = ROOT / ".claude-plugin"

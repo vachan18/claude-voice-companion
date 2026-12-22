@@ -51,6 +51,8 @@
 | REQ-009 | Read one JSON settings file with the same format on both systems: name, voice, speed, and each announcement on or off | Must | AC-009 |
 | REQ-010 | Offer a command that speaks a test message and reports setup problems | Must | AC-010 |
 | REQ-011 | Tell the user, when a session starts, that a newer version has been published and how to update | Should | AC-020 |
+| REQ-012 | Silence all sessions for a chosen time with a slash command | Should | AC-022 |
+| REQ-013 | Offer a slash command that guides the user through the settings | Should | AC-023 |
 
 Individual tool failures, such as a failing test, are not announced. Claude usually handles them itself and the alerts would be constant.
 

@@ -7,6 +7,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Optional
 
 DEFAULTS = {
     "enabled": True,
@@ -18,6 +19,7 @@ DEFAULTS = {
 }
 SPEEDS = ("slow", "normal", "fast")
 LOG_LINES = 200
+MAX_MUTE = 86400  # Seconds. Nobody should wonder days later why it is silent.
 
 # Stops Windows from flashing a console window. The flag does not exist on macOS.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -87,6 +89,20 @@ def log(home: Path, text: str) -> None:
             path.write_text("\n".join(lines[-LOG_LINES:]) + "\n", encoding="utf-8")
     except (OSError, UnicodeError):
         pass
+
+
+def mute(home: Path, until: Optional[float]) -> None:
+    """Silence all sessions until this time, or stop doing so."""
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "muted-until").write_text(str(until or 0), encoding="utf-8")
+
+
+def muted_until(home: Path, now: float) -> Optional[float]:
+    try:
+        until = float((home / "muted-until").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return until if 0 < until - now <= MAX_MUTE else None
 
 
 def _valid(key, value) -> bool:

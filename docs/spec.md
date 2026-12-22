@@ -21,7 +21,7 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 
 | File | Job | Knows about the OS? |
 |---|---|---|
-| `companion/__main__.py` | Commands `hook`, `test`, `voices`, `update`, and `watch` and `say-update` for its own use | No |
+| `companion/__main__.py` | Commands `hook`, `test`, `voices`, `mute`, `update`, and `watch` and `say-update` for its own use | No |
 | `companion/config.py` | Read settings, write the log, locks, start other programs | Only for locks and background processes |
 | `companion/events.py` | Turn hook JSON into a sentence or nothing | No |
 | `companion/speech.py` | macOS and Windows voices, one message at a time | Yes |
@@ -51,6 +51,8 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-017 | At session start, at most once a day, read `version` from `plugin.json` on the repository's main branch with `curl` and a 2-second limit | That is the version Claude Code installs. `curl` comes with both systems, and its limit covers a missing network | GitHub releases: can differ from what is installed. Relying on auto-update: off by default for third-party plugins |
 | DES-018 | Show the notice from a normal (not background) hook in every session until updated; say it aloud once per version | Claude Code does not show the user messages from background hooks | Updating without asking: the user should decide |
 | DES-019 | Take the pushed commit from what git printed or recorded, before speaking. If this project does not know the commit, name the repository that git printed and do not follow CI | A branch name alone can mean another project's branch, or a newer commit made while speaking | Resolving the branch name later: announced results of commits that were not pushed |
+| DES-020 | `mute` saves an end time of at most 24 hours. It is checked just before speaking, except for the `test` command | Also silences messages that are already waiting, and cannot be forgotten. CI is still followed, so a result after the mute is heard | Setting `enabled` to false: stays off until someone remembers, and stops following CI |
+| DES-021 | `/voice-companion:setup` and `/voice-companion:mute` are skills that only the user can start. Setup lets Claude edit `config.json` and checks the result with `test` | Claude can ask, understand "an hour", and keep other settings; the program needs no code for writing settings | A `set` command: more code for the same result |
 
 ## 3. Hook events and sentences
 
@@ -160,6 +162,8 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 | REQ-008 | DES-013 | AC-019: if the newer Windows system fails, the older one speaks | TEST-019: `test_speech` |
 | REQ-011 | DES-017 | AC-020: a newer version is shown with its commands and spoken once; failures, older versions and the off switch are silent | TEST-020: `test_updates`, live |
 | REQ-004 | DES-019 | AC-021: a push of another project is not announced as this one, and CI is followed for exactly the pushed commit | TEST-021: `test_push` with real repositories |
+| REQ-012 | DES-020 | AC-022: muted messages are dropped, also waiting ones; the mute ends by time, by `off` and if its file is damaged | TEST-022: `test_config`, `test_speech`, `test_main` |
+| REQ-013 | DES-021 | AC-023: both slash commands call real commands of the plugin | TEST-023: `test_plugin`, live |
 
 ## 9. Rollout
 

@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -116,7 +117,7 @@ def _speak_windows(text: str, settings: dict, home: Path, output: Optional[Path]
     return result.returncode == 0
 
 
-def speak(text: str, settings: dict, home: Path, output: Optional[Path] = None) -> bool:
+def speak(text: str, settings: dict, home: Path, output: Optional[Path] = None, even_if_muted: bool = False) -> bool:
     """Speak, or write an audio file if `output` is given. Returns whether it worked."""
     engine = {"darwin": _speak_macos, "win32": _speak_windows}.get(sys.platform)
     if not engine:
@@ -125,6 +126,9 @@ def speak(text: str, settings: dict, home: Path, output: Optional[Path] = None) 
     with config.turn(home, MAX_WAIT) as mine:
         if not mine:
             config.log(home, "message dropped: others were speaking for too long")
+            return False
+        if not even_if_muted and config.muted_until(home, time.time()):  # Now, because it may have waited.
+            config.log(home, "message dropped: muted")
             return False
         try:
             worked = engine(text, settings, home, output)
