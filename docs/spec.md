@@ -42,11 +42,11 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-009 | A detached watcher runs `gh run list --commit <sha>` every 15 seconds | Covers all workflows for that commit and survives the hook ending | `gh run watch`: follows one run only |
 | DES-010 | Settings, state and log in `~/.claude/voice-companion/` | Same path form on both systems; survives plugin updates | Plugin options: not a shared JSON file as required |
 | DES-011 | Announce errors from `StopFailure` only, plus failed pushes | The turn has really stopped and needs the user | `PostToolUseFailure` for every tool: constant alerts for problems Claude fixes itself |
+| DES-012 | One `test` command speaks and reports the setup | A silent plugin is otherwise hard to diagnose | Reporting problems from hooks: they must print nothing |
 | DES-013 | On Windows, use `Windows.Media.SpeechSynthesis`, and `System.Speech` if it fails or lacks the chosen voice | Five voices instead of two on the owner's PC, and it follows the voice chosen in Windows Settings | `System.Speech` only: David and Zira |
 | DES-014 | Accept voice names without "Microsoft" or "Desktop"; `companion test <voice>` plays one | Easier to choose by listening | Exact names only |
-| DES-015 | Announce `AskUserQuestion` from `PreToolUse`; skip a `permission_prompt` in that session for the next 20 seconds | These questions have no notification type, and VS Code may send a permission notification for the same dialog | Waiting for a notification: may never come |
+| DES-015 | Announce `AskUserQuestion` from `PreToolUse`; until it is answered, skip a `permission_prompt` in that session for up to 20 seconds | These questions have no notification type, and VS Code may send a permission notification for the same dialog | Waiting for a notification: may never come |
 | DES-016 | Say that background work is still running when `Stop` lists any | The turn is over but the work is not | Silence: a development server would hide every finished turn |
-| DES-012 | One `test` command speaks and reports the setup | A silent plugin is otherwise hard to diagnose | Reporting problems from hooks: they must print nothing |
 
 ## 3. Hook events and sentences
 

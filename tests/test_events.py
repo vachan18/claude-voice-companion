@@ -88,6 +88,16 @@ class EventsTest(unittest.TestCase):
         self.assertIsNotNone(self.permission(1006.0, session_id="other"))
         self.assertIsNotNone(self.permission(1021.0))
 
+    def test_permission_right_after_an_answer_is_announced(self):
+        for answered in ("PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop"):
+            self.ask()
+            self.say({"hook_event_name": answered, "tool_name": "AskUserQuestion"}, 1003.0)
+            self.assertIsNotNone(self.permission(1010.0), answered)
+
+    def test_clock_moved_back_does_not_hide_permissions(self):
+        self.ask(5000.0)
+        self.assertIsNotNone(self.permission(1000.0))
+
     def test_question_does_not_change_the_turn_time(self):
         self.say({"hook_event_name": "UserPromptSubmit"}, 1000.0)
         self.ask(1025.0)

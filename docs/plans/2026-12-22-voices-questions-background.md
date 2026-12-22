@@ -30,20 +30,20 @@ Each starts with a failing test, and ends with the full suite passing and a comm
 
 - Covers: AC-016, AC-017
 - Files: `companion/events.py`, `hooks/hooks.json`, `tests/test_events.py`, `tests/test_plugin.py`
-- [ ] Tests: the question sentence; the following permission message is skipped, but not after 20 seconds or in another session; the question's text is never used; `Stop` with and without background tasks
-- [ ] Implement, run the suite, commit
+- [x] Tests: the question sentence; the following permission message is skipped, but not after 20 seconds or in another session; the question's text is never used; `Stop` with and without background tasks
+- [x] Implement, run the suite, commit
 
 ### Task 2: Newer Windows voices
 
 - Covers: AC-018, AC-019
 - Files: `companion/speech.py`, `companion/__main__.py`, `tests/test_speech.py`, `tests/test_main.py`
-- [ ] Tests: every listed voice creates audio; short and old names work; the old system is used if the new one fails; `test <voice>` uses that voice
-- [ ] Implement, run the suite, commit
+- [x] Tests: every listed voice creates audio; short and old names work; the old system is used if the new one fails; `test <voice>` uses that voice
+- [x] Implement, run the suite, commit
 
 ### Task 3: Documents, review and pull request
 
-- [ ] Update the README and specification; set version 0.2.0 so installed copies update
-- [ ] Review the whole change, fix what it finds, and run the suite again
+- [x] Update the README and specification; set version 0.2.0 so installed copies update
+- [x] Review the whole change, fix what it finds, and run the suite again
 - [ ] Open the pull request; check that Windows and macOS CI pass
 
 ## 4. Acceptance criteria
@@ -54,3 +54,10 @@ Each starts with a failing test, and ends with the full suite passing and a comm
 | AC-017 | The finished message mentions background work only when some is running |
 | AC-018 | All voices from both Windows speech systems are listed and can speak; an unknown one still falls back |
 | AC-019 | If the newer system fails, the older one speaks |
+
+## 5. Progress log
+
+| Date | Task | State | Evidence |
+|---|---|---|---|
+| 2026-12-22 | Tasks 1 and 2 | Done | 71 tests pass on Windows 11, Python 3.14; Heera and Mark heard through the speakers |
+| 2026-12-22 | Review | Done | Found that a permission request soon after an answered question was skipped; fixed with tests |

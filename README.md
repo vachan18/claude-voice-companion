@@ -90,7 +90,7 @@ python companion voices
 python companion test Zira
 ```
 
-Put the name you like in `"voice"`. More voices can be added in the system's speech settings: on Windows under **Time & language > Speech**, on macOS under **Accessibility > Spoken Content**. Windows' "natural" voices for Narrator are not available to other programs, so they are not listed.
+Put the name you like in `"voice"`. More voices can be added in the system's speech settings: on Windows under **Time & language > Speech**, on macOS under **Accessibility > Spoken Content**. Windows' "natural" voices are made for Narrator and may not appear in the list.
 
 ## Good to know
 

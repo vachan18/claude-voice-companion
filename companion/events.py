@@ -116,6 +116,13 @@ def _question_file(payload: dict, home: Path) -> Path:
     return path.with_name(path.name + "-question")
 
 
+def _forget_question(payload: dict, home: Path) -> None:
+    try:
+        _question_file(payload, home).unlink()
+    except OSError:
+        pass
+
+
 def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
     """Seconds since this session's last prompt or stop, or None. Restarts the count.
 
@@ -137,16 +144,19 @@ def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
 def _message(payload: dict, settings: dict, home: Path, now: float):
     """Return the announcement's switch, its words and any special ending, or None."""
     event = payload.get("hook_event_name")
-    if event == "PreToolUse" and payload.get("tool_name") == "AskUserQuestion":
+    asking = payload.get("tool_name") == "AskUserQuestion"
+    if asking and event == "PreToolUse":
         _question_file(payload, home).write_text(str(now), encoding="utf-8")
         return "permission", "Claude has a question in"
+    if asking or event in ("UserPromptSubmit", "Stop"):  # Answered, so the next permission is a new one.
+        _forget_question(payload, home)
     if event == "Notification":
         kind = payload.get("notification_type")
         if kind == "elicitation_dialog":
             return "permission", "Claude has a question in"
         if kind == "permission_prompt":
             asked = _seconds_since(_question_file(payload, home), now)
-            if asked is None or asked > SAME_DIALOG:
+            if asked is None or not 0 <= asked <= SAME_DIALOG:
                 return "permission", "permission needed in"
     if event == "UserPromptSubmit":
         _turn_seconds(payload, home, now)
