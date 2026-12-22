@@ -53,6 +53,7 @@ There is no permanent service. Each hook starts Python, speaks, and exits. The C
 | DES-019 | Take the pushed commit from what git printed or recorded, before speaking. If this project does not know the commit, name the repository that git printed and do not follow CI | A branch name alone can mean another project's branch, or a newer commit made while speaking | Resolving the branch name later: announced results of commits that were not pushed |
 | DES-020 | `mute` saves an end time of at most 24 hours. It is checked just before speaking, except for the `test` command | Also silences messages that are already waiting, and cannot be forgotten. CI is still followed, so a result after the mute is heard | Setting `enabled` to false: stays off until someone remembers, and stops following CI |
 | DES-021 | `/voice-companion:setup` and `/voice-companion:mute` are skills that only the user can start. Setup lets Claude edit `config.json` and checks the result with `test` | Claude can ask, understand "an hour", and keep other settings; the program needs no code for writing settings | A `set` command: more code for the same result |
+| DES-022 | The shell hooks have the filter `"if": "Bash(*push*)"`, and the same for PowerShell, each in a group of its own | Python no longer starts, about 0.3 s, for every other command. The filter also lets commands through that it cannot read. In real sessions it kept all of 12 kinds of push commands, such as with `bash -c`, `timeout`, `if` or `git -C` | `Bash(git push *)`: misses `git -C <folder> push` and `bash -c "git push"`. One group for all tools: a version that ignores `if` would announce a push twice |
 
 ## 3. Hook events and sentences
 
@@ -120,7 +121,7 @@ A `cd <folder>` at the start of the command is followed, for the project name an
 - Speech is stopped after 30 seconds. `gh` and `git` calls have a 20-second limit.
 - Programs are started with argument lists, never through a shell.
 - The git checks after a push never verify signatures, because a project's own git settings choose the program for that.
-- The log holds event names and error types, never commands or messages. It is trimmed to 200 lines.
+- The log holds event names, error types and why an announcement stayed silent, never commands or messages. It is trimmed to 200 lines.
 - Hook JSON is untrusted. Only one folder name is used, that of the repository around `cwd` or else the last one in `cwd`, without control characters and cut to 60 characters.
 
 **Undo:** set `"enabled": false`, or uninstall the plugin and delete `~/.claude/voice-companion/`.
@@ -167,6 +168,7 @@ Hook facts come from the [hooks reference](https://code.claude.com/docs/en/hooks
 
 ## 9. Rollout
 
-1. Owner uses it on Windows with `claude --plugin-dir`.
-2. Someone confirms the sound on a Mac.
-3. Publish the repository, then add it to Agent Factory's marketplace. Each needs the owner's approval.
+1. Done: the owner uses it on Windows.
+2. Done: the repository is public, with releases since 0.3.1.
+3. Open: someone confirms the sound on a Mac, and permission messages in the VS Code extension.
+4. Open: add it to Agent Factory's marketplace. This needs the owner's approval.

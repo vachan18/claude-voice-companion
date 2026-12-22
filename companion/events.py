@@ -24,7 +24,6 @@ REFUSED = re.compile(r"^\s*!\s+\[")
 TARGET = re.compile(r"^To ([^\s:/\\]*[:/\\]\S+)\s*$")
 NOT_PUSHED = re.compile(r"^error: failed to push some refs(?: to '([^']+)')?")
 LEADING_CD = re.compile(r"""\s*cd\s+("[^"$`]+"|'[^']+'|(?:\\ |[^\s"'$`;&|])+)\s*(?:&&|;|\n)""")
-DAY = 86400
 SAME_DIALOG = 20  # Seconds in which a permission notification can belong to a question.
 
 
@@ -198,12 +197,7 @@ def _turn_seconds(payload: dict, home: Path, now: float) -> Optional[float]:
     path = _session_file(payload, home)
     seconds = _seconds_since(path, now)
     path.write_text(str(now), encoding="utf-8")
-    for other in path.parent.iterdir():
-        try:
-            if now - other.stat().st_mtime > DAY:
-                other.unlink()
-        except OSError:
-            pass
+    config.delete_old(path.parent.iterdir(), now)
     return seconds
 
 
@@ -224,6 +218,7 @@ def _message(payload: dict, settings: dict, home: Path, now: float, pushed: Opti
             asked = _seconds_since(_question_file(payload, home), now)
             if asked is None or not 0 <= asked <= SAME_DIALOG:
                 return "permission", "permission needed in"
+            config.log(home, "Notification: silent, it belongs to a question")
     if event == "UserPromptSubmit":
         _turn_seconds(payload, home, now)
     elif event == "Stop":
@@ -233,6 +228,7 @@ def _message(payload: dict, settings: dict, home: Path, now: float, pushed: Opti
             if isinstance(tasks, list) and tasks:
                 return "finished", "Claude finished in", ", but background work is still running."
             return "finished", "Claude finished in"
+        config.log(home, "Stop: silent, the turn was shorter than min_turn_seconds")
     elif event == "StopFailure":
         if payload.get("error") == "rate_limit":
             return "error", "Claude hit a rate limit in"
@@ -255,6 +251,10 @@ def phrase(words: str, payload: dict, settings: dict, ending: str = ".") -> str:
 def sentence(payload: dict, settings: dict, home: Path, now: float, pushed: Optional[dict] = None) -> Optional[str]:
     """The announcement for an event, or None. `pushed` is the result of push()."""
     message = _message(payload, settings, home, now, pushed)
-    if not message or not settings["enabled"] or not settings["announce"][message[0]]:
+    if not message:
+        return None
+    if not settings["enabled"] or not settings["announce"][message[0]]:
+        what = f'"{message[0]}" is' if settings["enabled"] else "all announcements are"
+        config.log(home, f"{payload['hook_event_name']}: silent, {what} switched off")
         return None
     return phrase(message[1], pushed or payload, settings, *message[2:])

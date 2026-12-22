@@ -15,7 +15,10 @@ PUSHED_AT = 1700000000  # A fixed time for git, so a slow computer cannot change
 UPDATED = "To https://github.com/o/r.git\n   1a2b3c4..5d6e7f8  main -> main\n"
 NEW = "To github.com:o/r.git\n * [new branch]      feat/x -> feat/x\nbranch 'feat/x' set up to track 'origin/feat/x'.\n"
 FORCED = "To github.com:o/r.git\n + 1a2b3c4...5d6e7f8 feat/x -> feat/x (forced update)\n"
-REJECTED = "To github.com:o/r.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:o/r.git'\n"
+REJECTED = (
+    "To github.com:o/r.git\n ! [rejected]        main -> main (fetch first)\n"
+    "error: failed to push some refs to 'github.com:o/r.git'\n"
+)
 
 
 def tool(command, stderr="", event="PostToolUse", name="Bash", **extra):
@@ -113,6 +116,37 @@ class EventsTest(unittest.TestCase):
         for nothing in ([], None, "x"):
             self.assertEqual(stop(nothing), "Sam, Claude finished in My App.")
 
+    def test_old_session_files_are_deleted(self):
+        now = time.time()
+        self.turn(1, "old", now)
+        (old,) = (self.home / "sessions").iterdir()
+        self.turn(1, "recent", now)
+        os.utime(old, (now - 2 * 86400,) * 2)
+        self.turn(1, "new", now)
+        self.assertFalse(old.exists())
+        self.assertEqual(len(list((self.home / "sessions").iterdir())), 2)
+
+    def test_silence_is_explained_in_the_log(self):
+        def reason():
+            path = self.home / "companion.log"
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+            path.unlink(missing_ok=True)
+            return text
+        self.turn(5)
+        self.assertIn("Stop: silent, the turn was shorter than min_turn_seconds", reason())
+        self.say({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion"})
+        self.say({"hook_event_name": "Notification", "notification_type": "permission_prompt"}, 1005.0)
+        self.assertIn("Notification: silent, it belongs to a question", reason())
+        self.settings["announce"]["error"] = False
+        self.say({"hook_event_name": "StopFailure"})
+        self.assertIn('StopFailure: silent, "error" is switched off', reason())
+        self.settings["enabled"] = False
+        self.say({"hook_event_name": "Notification", "notification_type": "elicitation_dialog"})
+        self.assertIn("Notification: silent, all announcements are switched off", reason())
+        self.say({"hook_event_name": "UserPromptSubmit"})
+        self.say(tool("npm test", "ok"))
+        self.assertEqual(reason(), "")  # Nothing to say, so nothing to explain.
+
     def test_errors(self):
         self.assertEqual(self.say({"hook_event_name": "StopFailure", "error": "server_error"}),
                          "Sam, Claude stopped with an error in My App.")
@@ -202,7 +236,8 @@ class EventsTest(unittest.TestCase):
             self.assertIsNone(self.say(payload))
 
     def test_odd_payloads_are_ignored(self):
-        for payload in ({}, {"hook_event_name": "Other"}, {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": None}):
+        for payload in ({}, {"hook_event_name": "Other"},
+                        {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": None}):
             self.assertIsNone(self.say(payload))
 
 
@@ -248,7 +283,8 @@ class LocatedTest(unittest.TestCase):
             self.assertEqual(self.folder(f'cd "{path}" && git push'), self.base / "other app")
 
     def test_otherwise_keeps_the_session_folder(self):
-        for command in ("git push", 'cd "$APP" && git push', "cd missing && git push", "cd && git push", "cdx && git push"):
+        for command in ("git push", 'cd "$APP" && git push', "cd missing && git push", "cd && git push",
+                        "cdx && git push"):
             self.assertEqual(self.folder(command), self.base / "main app", command)
         self.assertEqual(events.located({"cwd": "/x"}), {"cwd": "/x"})
 

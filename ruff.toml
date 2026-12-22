@@ -1,0 +1,5 @@
+target-version = "py39"  # The oldest Python that the plugin supports.
+line-length = 130
+
+[lint]
+select = ["B", "E", "F", "UP"]

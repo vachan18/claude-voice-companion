@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
@@ -19,7 +20,8 @@ DEFAULTS = {
 }
 SPEEDS = ("slow", "normal", "fast")
 LOG_LINES = 200
-MAX_MUTE = 86400  # Seconds. Nobody should wonder days later why it is silent.
+DAY = 86400
+MAX_MUTE = DAY  # Seconds. Nobody should wonder days later why it is silent.
 
 # Stops Windows from flashing a console window. The flag does not exist on macOS.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -91,6 +93,16 @@ def log(home: Path, text: str) -> None:
         pass
 
 
+def delete_old(paths: Iterable[Path], now: float) -> None:
+    """Delete the files that nobody has changed for a day."""
+    for path in paths:
+        try:
+            if now - path.stat().st_mtime > DAY:
+                path.unlink()
+        except OSError:
+            pass
+
+
 def mute(home: Path, until: Optional[float]) -> None:
     """Silence all sessions until this time, or stop doing so."""
     home.mkdir(parents=True, exist_ok=True)
@@ -108,7 +120,7 @@ def muted_until(home: Path, now: float) -> Optional[float]:
 def _valid(key, value) -> bool:
     default = DEFAULTS[key]
     if key == "min_turn_seconds":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < float("inf")
     if key == "speed":
         return value in SPEEDS
     return isinstance(value, type(default))

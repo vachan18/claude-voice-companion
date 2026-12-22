@@ -43,19 +43,23 @@ class PluginTest(unittest.TestCase):
     def test_answered_questions_reach_the_plugin(self):
         data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
-            self.assertIn("AskUserQuestion", data[event][0]["matcher"].split("|"), event)
+            (group,) = [group for group in data[event] if group["matcher"] == "AskUserQuestion"]
+            self.assertNotIn("if", group["hooks"][0], event)
 
     def test_each_event_reaches_the_right_command(self):
         data = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        tools = "Bash|PowerShell|AskUserQuestion"
-        self.assertEqual({event: group.get("matcher") for event, (group,) in data.items()}, {
-            "Notification": "permission_prompt|elicitation_dialog", "UserPromptSubmit": None, "Stop": None,
-            "StopFailure": None, "PostToolUse": tools, "PostToolUseFailure": tools,
-            "PreToolUse": "AskUserQuestion", "SessionStart": "startup|resume"})
+        # One group for each tool: a version of Claude Code that ignores "if" must not run a command twice.
+        tools = [("Bash", "Bash(*push*)"), ("PowerShell", "PowerShell(*push*)"), ("AskUserQuestion", None)]
+        self.assertEqual({event: [(group.get("matcher"), hook.get("if")) for group in groups for hook in group["hooks"]]
+                          for event, groups in data.items()}, {
+            "Notification": [("permission_prompt|elicitation_dialog", None)], "UserPromptSubmit": [(None, None)],
+            "Stop": [(None, None)], "StopFailure": [(None, None)], "PostToolUse": tools, "PostToolUseFailure": tools,
+            "PreToolUse": [("AskUserQuestion", None)], "SessionStart": [("startup|resume", None)]})
         for event, entries in hooks().items():
             end = "update" if event == "SessionStart" else "hook"
-            for part in entries[0]["command"].split(" || "):
-                self.assertEqual(part.split()[-1], end, event)
+            for entry in entries:
+                for part in entry["command"].split(" || "):
+                    self.assertEqual(part.split()[-1], end, event)
 
     def test_slash_commands_use_real_commands_of_the_plugin(self):
         folders = {path.parent.name: path.read_text(encoding="utf-8") for path in ROOT.glob("skills/*/SKILL.md")}

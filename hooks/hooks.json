@@ -48,7 +48,29 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell|AskUserQuestion",
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*push*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "PowerShell(*push*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -60,7 +82,29 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash|PowerShell|AskUserQuestion",
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*push*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "PowerShell(*push*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/companion\" hook || python \"${CLAUDE_PLUGIN_ROOT}/companion\" hook",
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
         "hooks": [
           {
             "type": "command",
