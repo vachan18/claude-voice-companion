@@ -1,0 +1,142 @@
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests import ROOT  # noqa: F401
+import config
+import events
+
+UPDATED = "To https://github.com/o/r.git\n   1a2b3c4..5d6e7f8  main -> main\n"
+NEW = "To github.com:o/r.git\n * [new branch]      feat/x -> feat/x\nbranch 'feat/x' set up to track 'origin/feat/x'.\n"
+FORCED = "To github.com:o/r.git\n + 1a2b3c4...5d6e7f8 feat/x -> feat/x (forced update)\n"
+REJECTED = "To github.com:o/r.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:o/r.git'\n"
+
+
+def tool(command, stderr="", event="PostToolUse", name="Bash", **extra):
+    payload = {"hook_event_name": event, "tool_name": name, "tool_input": {"command": command}}
+    if event == "PostToolUse":
+        payload["tool_response"] = {"stdout": "", "stderr": stderr}
+    else:
+        payload["error"] = "Exit code 1\n" + stderr
+    payload.update(extra)
+    return payload
+
+
+class EventsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.settings = copy.deepcopy(config.DEFAULTS)
+        self.settings["name"] = "Sam"
+
+    def say(self, payload, now=1000.0):
+        payload = {"cwd": "C:\\work\\My App", "session_id": "s1", **payload}
+        return events.sentence(payload, self.settings, self.home, now)
+
+    def turn(self, seconds, session="s1", start=1000.0):
+        self.assertIsNone(self.say({"hook_event_name": "UserPromptSubmit", "session_id": session}, start))
+        return self.say({"hook_event_name": "Stop", "session_id": session}, start + seconds)
+
+    def test_notifications(self):
+        def note(kind):
+            return self.say({"hook_event_name": "Notification", "notification_type": kind})
+        self.assertEqual(note("permission_prompt"), "Sam, permission needed in My App.")
+        self.assertEqual(note("elicitation_dialog"), "Sam, Claude has a question in My App.")
+        self.assertIsNone(note("idle_prompt"))
+        self.assertIsNone(note("auth_success"))
+
+    def test_only_long_turns_are_announced(self):
+        self.assertIsNone(self.turn(29))
+        self.assertEqual(self.turn(31), "Sam, Claude finished in My App.")
+
+    def test_zero_announces_every_turn(self):
+        self.settings["min_turn_seconds"] = 0
+        self.assertEqual(self.turn(0), "Sam, Claude finished in My App.")
+
+    def test_unknown_start_is_announced(self):
+        self.assertIsNotNone(self.say({"hook_event_name": "Stop"}))
+
+    def test_second_stop_right_after_the_first_is_silent(self):
+        self.assertIsNotNone(self.turn(60))
+        self.assertIsNone(self.say({"hook_event_name": "Stop", "stop_hook_active": True}, 1065.0))
+
+    def test_sessions_are_timed_separately(self):
+        self.say({"hook_event_name": "UserPromptSubmit", "session_id": "a"}, 1000.0)
+        self.say({"hook_event_name": "UserPromptSubmit", "session_id": "b"}, 1050.0)
+        self.assertIsNotNone(self.say({"hook_event_name": "Stop", "session_id": "a"}, 1060.0))
+        self.assertIsNone(self.say({"hook_event_name": "Stop", "session_id": "b"}, 1060.0))
+
+    def test_errors(self):
+        self.assertEqual(self.say({"hook_event_name": "StopFailure", "error": "server_error"}),
+                         "Sam, Claude stopped with an error in My App.")
+        self.assertEqual(self.say({"hook_event_name": "StopFailure", "error": "rate_limit"}),
+                         "Sam, Claude hit a rate limit in My App.")
+
+    def test_completed_pushes(self):
+        for output, ref in ((UPDATED, "main"), (NEW, "feat/x"), (FORCED, "feat/x")):
+            payload = tool("git add . && git -C sub push -u origin x 2>&1 | tail -n 3", output)
+            self.assertEqual(self.say(payload), "Sam, code pushed from My App.")
+            self.assertEqual(events.pushed_ref(payload), ref)
+
+    def test_push_from_powershell_and_text_response(self):
+        payload = tool("git push", name="PowerShell")
+        payload["tool_response"] = UPDATED.replace("\n", "\r\n")
+        self.assertEqual(events.pushed_ref(payload), "main")
+
+    def test_things_that_are_not_pushes(self):
+        fetched = "From github.com:o/r\n   1a2b3c4..5d6e7f8  main -> origin/main\nEverything up-to-date\n"
+        for payload in (
+            tool('echo "git push"', "git push"),
+            tool("git push --dry-run", UPDATED),
+            tool("git push -n origin main", UPDATED),
+            tool("git push", "Everything up-to-date\n"),
+            tool("git pull && git push", fetched),
+            tool("git push origin --delete x", "To r\n - [deleted]         x\n"),
+            tool("cat log.txt", UPDATED),
+            tool("git push", UPDATED, name="Read"),
+        ):
+            self.assertIsNone(self.say(payload), payload)
+            self.assertIsNone(events.pushed_ref(payload), payload)
+
+    def test_failed_pushes(self):
+        failed = "Sam, git push failed in My App."
+        self.assertEqual(self.say(tool("git push", REJECTED, "PostToolUseFailure")), failed)
+        self.assertEqual(self.say(tool("git push 2>&1 | tail -5", REJECTED)), failed)
+        self.assertIsNone(events.pushed_ref(tool("git push | cat", REJECTED)))
+        self.assertIsNone(self.say(tool("npm test", "1 failed", "PostToolUseFailure")))
+
+    def test_project_and_name(self):
+        stop = {"hook_event_name": "StopFailure"}
+        self.assertIn("in api.", self.say({**stop, "cwd": "/home/me/api/"}))
+        self.assertIn("in your project.", self.say({**stop, "cwd": ""}))
+        odd = self.say({**stop, "cwd": "/x/a\n\x07[[rate 900]]" + "b" * 90})
+        self.assertNotIn("[[", odd)
+        self.assertNotIn("\n", odd)
+        self.assertLess(len(odd), 110)
+        self.settings["name"] = ""
+        self.assertEqual(self.say(stop), "Claude stopped with an error in My App.")
+
+    def test_each_switch_silences_its_announcement(self):
+        payloads = {
+            "permission": {"hook_event_name": "Notification", "notification_type": "permission_prompt"},
+            "finished": {"hook_event_name": "Stop", "session_id": "new"},
+            "error": {"hook_event_name": "StopFailure"},
+            "push": tool("git push", UPDATED),
+        }
+        for key, payload in payloads.items():
+            self.settings["announce"][key] = False
+            self.assertIsNone(self.say(payload), key)
+            self.settings["announce"][key] = True
+        self.settings["enabled"] = False
+        for payload in payloads.values():
+            self.assertIsNone(self.say(payload))
+
+    def test_odd_payloads_are_ignored(self):
+        for payload in ({}, {"hook_event_name": "Other"}, {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": None}):
+            self.assertIsNone(self.say(payload))
+
+
+if __name__ == "__main__":
+    unittest.main()

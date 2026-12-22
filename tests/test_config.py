@@ -1,0 +1,57 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests import ROOT  # noqa: F401
+import config
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name) / "voice companion"
+
+    def write(self, text, encoding="utf-8"):
+        self.home.mkdir(parents=True, exist_ok=True)
+        (self.home / "config.json").write_text(text, encoding=encoding)
+
+    def test_missing_file_gives_defaults(self):
+        settings = config.load(self.home)
+        self.assertEqual(settings["min_turn_seconds"], 30)
+        self.assertTrue(all(settings["announce"].values()))
+
+    def test_partial_file_keeps_other_defaults(self):
+        self.write('{"name": "Sam", "announce": {"push": false}}')
+        settings = config.load(self.home)
+        self.assertEqual(settings["name"], "Sam")
+        self.assertFalse(settings["announce"]["push"])
+        self.assertTrue(settings["announce"]["ci"])
+        self.assertTrue(config.DEFAULTS["announce"]["push"])
+
+    def test_file_saved_by_windows_powershell_with_a_bom(self):
+        self.write('{"name": "Sam"}', encoding="utf-8-sig")
+        self.assertEqual(config.load(self.home)["name"], "Sam")
+
+    def test_invalid_json_gives_defaults_and_is_logged(self):
+        self.write("{not json")
+        self.assertEqual(config.load(self.home), config.DEFAULTS)
+        self.assertIn("config.json", (self.home / "companion.log").read_text(encoding="utf-8"))
+
+    def test_wrong_types_use_the_default_and_are_reported(self):
+        self.write('{"enabled": "no", "speed": "warp", "min_turn_seconds": true, "announce": {"ci": 1}}')
+        settings, problem = config.read(self.home)
+        self.assertEqual(settings, config.DEFAULTS)
+        for key in ("enabled", "speed", "min_turn_seconds", "ci"):
+            self.assertIn(key, problem)
+
+    def test_log_is_trimmed(self):
+        for number in range(205):
+            config.log(self.home, f"line {number}")
+        lines = (self.home / "companion.log").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 200)
+        self.assertTrue(lines[-1].endswith("line 204"))
+
+
+if __name__ == "__main__":
+    unittest.main()
